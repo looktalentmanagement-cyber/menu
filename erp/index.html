@@ -685,6 +685,55 @@ function gdStock(date) { // Map itemId -> Map godownId -> qty, as on date (inclu
   }
   return res;
 }
+/* Batches: qty per item + batch no + godown from the same voucher lines. Opening stock and lines without a batch form the "(no batch)" row,
+   so batch totals always equal the item total. compute()/stockAsOf()/invValue() stay the source of totals. */
+const NOBATCH = '(no batch)';
+function isBatch(it) { return !!(it && it.batch && it.type !== 'service'); }
+function batchMeta() { // Map itemId -> Map batchNo -> { mfg, exp } (purchase lines first, then sales returns)
+  const m = new Map();
+  for (const ty of ['purchase', 'sret']) for (const v of S.vouchers) { if (v.type !== ty) continue;
+    for (const l of v.lines || []) { if (!l.batch) continue; if (!m.has(l.itemId)) m.set(l.itemId, new Map()); const bm = m.get(l.itemId), o = bm.get(l.batch);
+      if (!o) bm.set(l.batch, { mfg: l.mfg || '', exp: l.exp || '' }); else { if (!o.mfg && l.mfg) o.mfg = l.mfg; if (!o.exp && l.exp) o.exp = l.exp; } } }
+  return m;
+}
+function fefoSort(a, b) { // earliest expiry first, no expiry after, (no batch) last
+  if (!a.batch !== !b.batch) return a.batch ? -1 : 1;
+  if (!a.exp !== !b.exp) return a.exp ? -1 : 1;
+  return (a.exp || '').localeCompare(b.exp || '') || (a.mfg || '').localeCompare(b.mfg || '') || String(a.batch).localeCompare(String(b.batch), undefined, { numeric: true });
+}
+// one voucher's effect on stock as [itemId, batch, godown, qty]
+function vBatchMoves(v) {
+  const t = VT[v.type], out = []; if (!t) return out;
+  if (t.lines && t.stock) for (const l of v.lines || []) out.push([l.itemId, l.batch || '', l.godown || 'main', t.stock * num(l.qty)]);
+  if (v.type === 'prod') { out.push([v.outItem, '', v.godown || 'main', num(v.outQty)]); for (const l of v.lines || []) out.push([l.itemId, l.batch || '', l.godown || 'main', -num(l.qty)]); }
+  if (v.type === 'stx') for (const l of v.lines || []) { out.push([l.itemId, l.batch || '', v.from || 'main', -num(l.qty)], [l.itemId, l.batch || '', v.to || 'main', num(l.qty)]); }
+  return out;
+}
+function batchStock(itemId, godown, date) { // rows [{ itemId, batch ('' = no batch), mfg, exp, godown, qty }], FEFO order
+  const rows = new Map(), meta = batchMeta();
+  const add = (iid, b, g, q) => {
+    if (itemId && iid !== itemId) return; const it = item(iid); if (!it || it.type === 'service') return;
+    const k = iid + '\u0001' + b + '\u0001' + g; let r = rows.get(k);
+    if (!r) { const mt = (b && meta.get(iid) && meta.get(iid).get(b)) || {}; r = { itemId: iid, batch: b, mfg: mt.mfg || '', exp: mt.exp || '', godown: g, qty: 0 }; rows.set(k, r); }
+    r.qty += q;
+  };
+  S.items.forEach(i => { if (i.type !== 'service' && (!itemId || i.id === itemId)) gdOpen(i).forEach((q, g) => add(i.id, '', g || 'main', q)); });
+  for (const v of S.vouchers) { if (date && v.date > date) continue; vBatchMoves(v).forEach(([iid, b, g, q]) => add(iid, b, g, q)); }
+  let out = [...rows.values()].map(r => ({ ...r, qty: r2(r.qty) }));
+  if (godown) out = out.filter(r => r.godown === godown);
+  return out.sort(fefoSort);
+}
+// batches of an item available to take out (in one godown, or all when godown is null), with oldV (the saved copy being edited) added back
+function batchAvail(itemId, godown, oldV) {
+  const m = new Map();
+  batchStock(itemId).forEach(r => { if (godown && r.godown !== godown) return; const o = m.get(r.batch) || { batch: r.batch, mfg: r.mfg, exp: r.exp, qty: 0 }; o.qty += r.qty; m.set(r.batch, o); });
+  if (oldV) vBatchMoves(oldV).forEach(([iid, b, g, q]) => { if (iid !== itemId || (godown && g !== godown)) return; const o = m.get(b); if (o) o.qty -= q; else { const mt = (b && (batchMeta().get(iid) || new Map()).get(b)) || {}; m.set(b, { batch: b, mfg: mt.mfg || '', exp: mt.exp || '', qty: -q }); } });
+  return [...m.values()].map(o => ({ ...o, qty: r2(o.qty) })).sort(fefoSort);
+}
+// FEFO pick: first batch with stock left after what other lines already take (used: Map batch -> qty)
+function fefoPick(list, used) { const f = list.find(o => o.qty - ((used && used.get(o.batch)) || 0) > 1e-9); return f ? f.batch : ''; }
+function batchLbl(b) { return b ? b : NOBATCH; }
+function expTxt(o) { return o && o.exp ? 'Exp ' + fd(o.exp) : ''; }
 function vAmount(v) { return v.type === 'stx' ? 0 : num(v.lines ? v.total : v.type === 'prod' ? 0 : v.amount); }
 function stxQty(v) { return (v.lines || []).reduce((s, l) => s + num(l.qty), 0); }
 function vParty(v) { if (v.entries) return v.entries.map(e => accName(e.a)).slice(0, 2).join(' / '); if (v.type === 'stx') return `${gdName(v.from)} → ${gdName(v.to)}`; const p = v.partyId && party(v.partyId); return p ? p.name : (v.type === 'exp' ? (v.category || 'Expense') : v.type === 'prod' ? ((item(v.outItem) || {}).name || '') : (v.lines ? (v.walkName || 'Walk-in / Cash') : '')); }
@@ -1093,6 +1142,7 @@ function vItemForm(id, q) {
     mv.sort((a, b) => vSort(a.v, b.v));
     hist = `<div class="grid2"><div class="stat ${st < 0 ? 'r' : 'b'}"><div class="l">Current Stock</div><div class="v" id="curStock">${qf(st)} ${esc(it.unit)}</div></div>${can('cost') ? `<div class="stat"><div class="l">Stock Value</div><div class="v">${inr(st * num(it.purchaseRate))}</div></div>` : ''}</div>
     ${gdMulti() ? `<div class="card" id="itemGd" style="font-size:13px">${(() => { const m = gdStock().get(it.id) || new Map(); return gdList().map(g => `<div class="kv"><span>${esc(g.name)}</span><b>${qf(r2(m.get(g.id) || 0))} ${esc(it.unit)}</b></div>`).join(''); })()}</div>` : ''}
+    ${isBatch(it) ? `<div class="sect">Batches</div><div class="card" id="itemBatch" style="font-size:13px">${(() => { const rs = batchStock(it.id).filter(r => Math.abs(r.qty) > 1e-9); return rs.length ? rs.map(r => `<div class="kv"><span>${esc(batchLbl(r.batch))}${r.exp ? ` <span class="mu">· Exp ${fd(r.exp)}</span>` : ''}${gdMulti() ? ` <span class="mu">· ${esc(gdName(r.godown))}</span>` : ''}</span><b>${qf(r.qty)} ${esc(it.unit)}</b></div>`).join('') : '<span class="mu">No stock</span>'; })()}<div class="btns" style="margin-top:6px"><button class="btn ghost sm" onclick="go('r/bstock')">Batch-wise Stock Report</button></div></div>` : ''}
     <div class="sect">Stock Movement</div><div class="list">${mv.length ? mv.slice(0, 50).map(m => `<div class="row" onclick="go('v/${m.v.id}')"><div class="m"><div class="t">${esc(VT[m.v.type].hi)} · ${esc(m.v.no)}</div><div class="s">${fd(m.v.date)} · ${esc(vParty(m.v))}</div></div><div class="rt a ${m.q < 0 ? 'rd' : 'gr'}">${m.q > 0 ? '+' : ''}${qf(m.q)}</div></div>`).join('') : emptyBox('📭', 'No movement yet', '')}</div>`;
   }
   $('#main').innerHTML = `${hist}<div class="sect">${isNew ? 'Item Details' : 'Edit Item'}</div><div class="card">
@@ -1104,9 +1154,10 @@ function vItemForm(id, q) {
   <div class="f"><label>Cess % (optional)</label><input id="i_cess" inputmode="decimal" value="${num(it.cess) || ''}" placeholder="0"></div></div>
   <div class="f2" id="i_stockBox" style="display:${svc ? 'none' : 'grid'}"><div class="f"><label>Opening Stock${gdMulti() ? ' (total)' : ''}</label><input id="i_openStock" inputmode="decimal" value="${it.openStock ?? ''}"${gdMulti() ? ' readonly' : ''}></div><div class="f"><label>Low Stock Alert</label><input id="i_lowStock" inputmode="decimal" value="${it.lowStock ?? ''}"></div></div>
   ${gdMulti() ? `<div id="i_gdBox" style="display:${svc ? 'none' : 'block'}"><div class="lb" style="margin-bottom:4px">Opening stock per godown</div><div class="f2">${(() => { const om = gdOpen(it); return gdList().map(g => `<div class="f"><label>${esc(g.name)}</label><input data-ogd="${esc(g.id)}" inputmode="decimal" value="${om.has(g.id) ? r2(om.get(g.id)) : ''}" placeholder="0"></div>`).join(''); })()}</div></div>` : ''}
+  <div id="i_batchBox" style="display:${svc ? 'none' : 'block'}"><label class="ck"><input type="checkbox" id="i_batch" ${it.batch ? 'checked' : ''}> <span>Track batches <span class="mu" style="font-size:12.5px">(batch no, mfg and expiry date on every purchase; pick the batch on every sale)</span></span></label></div>
   <div class="f"><label>Category</label><input id="i_category" list="catl" value="${esc(it.category)}"><datalist id="catl">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
   ${isNew ? '' : `<button class="btn dan full" onclick="delItem('${it.id}')">Delete Item</button>`}</div>`;
-  $('#i_type').onseg = t => { $('#i_hsnL').textContent = t === 'service' ? 'SAC Code' : 'HSN Code'; $('#i_stockBox').style.display = t === 'service' ? 'none' : 'grid'; const gb = $('#i_gdBox'); if (gb) gb.style.display = t === 'service' ? 'none' : 'block'; };
+  $('#i_type').onseg = t => { $('#i_hsnL').textContent = t === 'service' ? 'SAC Code' : 'HSN Code'; $('#i_stockBox').style.display = t === 'service' ? 'none' : 'grid'; const gb = $('#i_gdBox'); if (gb) gb.style.display = t === 'service' ? 'none' : 'block'; $('#i_batchBox').style.display = t === 'service' ? 'none' : 'block'; };
   const ogSum = () => r2($$('#i_gdBox [data-ogd]').reduce((a, x) => a + num(x.value), 0));
   $$('#i_gdBox [data-ogd]').forEach(x => x.oninput = () => { $('#i_openStock').value = ogSum(); });
   const sb = document.createElement('div'); sb.className = 'savebar'; sb.id = 'fab'; sb.innerHTML = `<button class="btn full" id="saveItem">Save</button>`; document.body.appendChild(sb);
@@ -1117,6 +1168,7 @@ function vItemForm(id, q) {
     if (r.hsn && !/^\d{2,8}$/.test(r.hsn)) return toast('HSN/SAC must be 2–8 digits');
     r.gst = num(segVal('i_gst')); r.cess = num($('#i_cess').value); r.openStock = r.type === 'service' ? 0 : num($('#i_openStock').value);
     if (gdMulti()) { if (r.type === 'service') delete r.openGd; else { r.openGd = {}; $$('#i_gdBox [data-ogd]').forEach(x => { if (num(x.value)) r.openGd[x.dataset.ogd] = num(x.value); }); r.openStock = ogSum(); } } r.lowStock = r.type === 'service' ? 0 : num($('#i_lowStock').value); r.category = $('#i_category').value.trim();
+    if (r.type !== 'service' && $('#i_batch').checked) r.batch = true; else delete r.batch;
     await saveRec('items', r); toast('Item saved ✓');
     if (q.ret === '1' && window.PENDING_ITEM_CB) { window.PENDING_RESULT = { cb: window.PENDING_ITEM_CB, r }; window.PENDING_ITEM_CB = null; goBack(); return; }
     isNew ? replaceTo('stock') : goBack();
@@ -1421,21 +1473,48 @@ function lineHTML(l, i) {
   return `<div class="line" data-i="${i}"><div class="hd"><b>${esc(l.name)}${l.hsn ? `<span class="mu" style="font-weight:400;font-size:11.5px"> · ${l.svc ? 'SAC' : 'HSN'} ${esc(l.hsn)}</span>` : ''}</b>${tg ? `<span class="tag x">${tg}</span>` : ''}<button class="x" aria-label="Remove" data-rm="${i}">×</button></div>
   <div class="f3"><div><div class="lb">Qty (${esc(l.unit)})</div><input data-k="qty" inputmode="decimal" value="${l.qty}"></div><div><div class="lb">Rate ₹</div><input data-k="rate" inputmode="decimal" value="${l.rate}"></div><div><div class="lb">Disc %</div><input data-k="disc" inputmode="decimal" value="${num(l.disc) || ''}" placeholder="0"></div></div>
   ${gdLine(l) ? `<div class="gdl" style="margin-top:6px"><div class="lb">Godown</div><select data-gd="1">${gdList().map(g => `<option value="${esc(g.id)}" ${g.id === (l.godown || 'main') ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>` : ''}
+  ${batchLineHTML(l, i)}
   <div class="ft"><span class="lt">${lineFt(l)}</span><b class="la">${inr(l.amount)}</b></div></div>`;
+}
+function bLineKind(l) { const v = F && F.v; if (!v || l.svc || !isBatch(item(l.itemId))) return ''; const s = VT[v.type].stock; return s > 0 ? 'in' : s < 0 ? 'out' : ''; }
+function vfGd(l) { return gdMulti() ? (l.godown || 'main') : null; }
+// qty of the same item + godown + batch taken by the other lines of this form
+function vfUsed(l, skip) { const m = new Map(), g = vfGd(l); F.v.lines.forEach((x, j) => { if (j === skip || x.itemId !== l.itemId || (g && vfGd(x) !== g)) return; const b = x.batch || ''; m.set(b, (m.get(b) || 0) + num(x.qty)); }); return m; }
+function vfAvail(l) { return batchAvail(l.itemId, vfGd(l), F.isNew ? null : vch(F.v.id)); }
+function batchLineHTML(l, i) {
+  const k = bLineKind(l); if (!k) return '';
+  if (k === 'in') {
+    const known = [...((batchMeta().get(l.itemId)) || new Map()).keys()];
+    return `<div class="bt f3" style="margin-top:6px"><div><div class="lb">Batch no *</div><input data-bk="batch" value="${esc(l.batch || '')}" placeholder="e.g. B101" list="bl_${i}" autocomplete="off"><datalist id="bl_${i}">${known.map(b => `<option value="${esc(b)}">`).join('')}</datalist></div><div><div class="lb">Mfg date</div><input type="date" data-bk="mfg" value="${esc(l.mfg || '')}"></div><div><div class="lb">Expiry date</div><input type="date" data-bk="exp" value="${esc(l.exp || '')}"></div></div>`;
+  }
+  const av = vfAvail(l), used = vfUsed(l, i);
+  if (l.batch === undefined) l.batch = fefoPick(av, used);
+  const opts = av.filter(o => o.qty - (used.get(o.batch) || 0) > 1e-9 || o.batch === (l.batch || ''));
+  if (!opts.some(o => o.batch === (l.batch || ''))) opts.push({ batch: l.batch || '', qty: 0 });
+  return `<div class="bt" style="margin-top:6px"><div class="lb">Batch${gdMulti() ? ' (in ' + esc(gdName(vfGd(l))) + ')' : ''}</div><select data-bt="1">${opts.map(o => `<option value="${esc(o.batch)}" ${o.batch === (l.batch || '') ? 'selected' : ''}>${esc([batchLbl(o.batch), expTxt(o), qf(r2(o.qty - (used.get(o.batch) || 0))) + ' left'].filter(Boolean).join(' · '))}</option>`).join('')}</select></div>`;
 }
 function gdLine(l) { return gdMulti() && F && VT[F.v.type].stock && !l.svc; }
 function lineFt(l) { return showTax(F.v) ? `Taxable ${inr(l.taxable)} + GST ${inr(l.tax)}${l.cessAmt ? ' + Cess ' + inr(l.cessAmt) : ''}` : `Amount ${inr(l.taxable)}`; }
 function bindLine(el) {
   const i = +el.dataset.i; const l = F.v.lines[i];
-  $$('input', el).forEach(inp => inp.oninput = () => { l[inp.dataset.k] = inp.value === '' ? 0 : num(inp.value); calcVoucher(F.v); $('.lt', el).textContent = lineFt(l); $('.la', el).textContent = inr(l.amount); updTotals(); });
+  $$('input[data-k]', el).forEach(inp => inp.oninput = () => { l[inp.dataset.k] = inp.value === '' ? 0 : num(inp.value); calcVoucher(F.v); $('.lt', el).textContent = lineFt(l); $('.la', el).textContent = inr(l.amount); updTotals(); });
   $('[data-rm]', el).onclick = () => { F.v.lines.splice(i, 1); drawVForm(); };
-  const gs = $('select[data-gd]', el); if (gs) gs.onchange = () => { l.godown = gs.value; F.gd = gs.value; };
+  const gs = $('select[data-gd]', el); if (gs) gs.onchange = () => { l.godown = gs.value; F.gd = gs.value; if (bLineKind(l) === 'out') { const av = vfAvail(l), u = vfUsed(l, i), o = av.find(x => x.batch === (l.batch || '')); if (!o || o.qty - (u.get(o.batch) || 0) <= 1e-9) l.batch = fefoPick(av, u); drawVForm(); } };
+  $$('input[data-bk]', el).forEach(inp => inp.oninput = () => { l[inp.dataset.bk] = inp.value; });
+  const bi = $('input[data-bk="batch"]', el); if (bi) bi.onchange = () => { l.batch = bi.value.trim(); const mt = (batchMeta().get(l.itemId) || new Map()).get(l.batch); if (mt) { const mf = $('input[data-bk="mfg"]', el), ex = $('input[data-bk="exp"]', el); if (!l.mfg && mt.mfg) { l.mfg = mt.mfg; mf.value = mt.mfg; } if (!l.exp && mt.exp) { l.exp = mt.exp; ex.value = mt.exp; } } };
+  const bs = $('select[data-bt]', el); if (bs) bs.onchange = () => { l.batch = bs.value; drawVForm(); };
 }
 function addLine(it) {
   const v = F.v, gd = gdMulti() && VT[v.type].stock && it.type !== 'service' ? (gdList().some(g => g.id === F.gd) ? F.gd : gdList()[0].id) : null;
-  const ex = gd ? null : v.lines.find(l => l.itemId === it.id); // with godowns, a second line of the same item can come from another godown
+  const bs = isBatch(it) ? VT[v.type].stock : 0; // batch items: a new line per batch (purchase) or the next FEFO batch (sale)
+  let ex = gd || bs > 0 ? null : v.lines.find(l => l.itemId === it.id); // with godowns, a second line of the same item can come from another godown
+  if (bs < 0) ex = v.lines.find((l, j) => { if (l.itemId !== it.id || (gd && (l.godown || 'main') !== gd)) return false; const o = vfAvail(l).find(x => x.batch === (l.batch || '')); return o && o.qty - (vfUsed(l, j).get(o.batch) || 0) - num(l.qty) >= 1 - 1e-9; }) || null;
   if (ex) { ex.qty = num(ex.qty) + 1; toast(`${it.name}: qty ${qf(ex.qty)}`); }
-  else v.lines.push({ itemId: it.id, name: it.name, hsn: it.hsn || '', unit: it.unit, qty: 1, rate: defRate(it, v.type), disc: 0, gst: num(it.gst), cess: num(it.cess), svc: it.type === 'service', ...(gd ? { godown: gd } : {}) });
+  else {
+    const nl = { itemId: it.id, name: it.name, hsn: it.hsn || '', unit: it.unit, qty: 1, rate: defRate(it, v.type), disc: 0, gst: num(it.gst), cess: num(it.cess), svc: it.type === 'service', ...(gd ? { godown: gd } : {}) };
+    if (bs < 0) nl.batch = fefoPick(vfAvail(nl), vfUsed(nl, -1));
+    v.lines.push(nl);
+  }
   drawVForm();
 }
 function updTotals() {
@@ -1481,6 +1560,14 @@ async function stockWarn(needs, oldV) {
   if (!short.length) return true;
   return ask(`Low stock:<br><br>${short.join('<br>')}<br><br>Save anyway? Stock will go negative.`, { ok: 'Yes, Save', cancel: 'Cancel' });
 }
+// batch-level shortage warning; lines: [{itemId, batch, qty, godown}], gfn maps a line to its godown (null = all godowns)
+async function batchWarn(lines, gfn, oldV) {
+  const need = new Map(), short = [];
+  lines.forEach(l => { const g = gdMulti() ? (gfn(l) || 'main') : null, k = l.itemId + '\u0001' + (l.batch || '') + '\u0001' + (g || ''); const o = need.get(k) || { itemId: l.itemId, batch: l.batch || '', g, q: 0 }; o.q += num(l.qty); need.set(k, o); });
+  need.forEach(o => { const a = batchAvail(o.itemId, o.g, oldV).find(x => x.batch === o.batch), have = a ? a.qty : 0; if (o.q > have + 1e-9) { const it = item(o.itemId); short.push(`${esc(it ? it.name : '?')} — batch ${esc(batchLbl(o.batch))}${o.g ? ' in ' + esc(gdName(o.g)) : ''} (available: ${qf(have)}, needed: ${qf(o.q)})`); } });
+  if (!short.length) return true;
+  return ask(`Low stock in batch:<br><br>${short.join('<br>')}<br><br>Save anyway? This batch will go negative.`, { ok: 'Yes, Save', cancel: 'Cancel' });
+}
 async function saveVoucher() {
   const v = F.v, t = VT[v.type];
   v.no = (v.no || '').trim(); if (!v.no) return toast('Enter a number');
@@ -1493,6 +1580,9 @@ async function saveVoucher() {
   v.lines = v.lines.filter(l => num(l.qty) > 0);
   if (!v.lines.length) { drawVForm(); return toast('Add at least one item (qty > 0)'); }
   if (gdMulti() && t.stock) v.lines.forEach(l => { if (!l.svc && !l.godown) l.godown = 'main'; });
+  for (const l of v.lines) { const k = bLineKind(l); if (!k) continue; const it = item(l.itemId);
+    if (k === 'in') { l.batch = String(l.batch || '').trim(); if (!l.batch) { drawVForm(); return toast(`Enter the batch no for ${it.name}`); } if (l.mfg && l.exp && l.exp < l.mfg) return toast(`${it.name}: expiry date is before the manufacturing date`); if (!l.mfg) delete l.mfg; if (!l.exp) delete l.exp; }
+    else { if (l.batch === undefined) l.batch = fefoPick(vfAvail(l), vfUsed(l, v.lines.indexOf(l))); delete l.mfg; delete l.exp; } }
   const sg = v.ship && v.ship.gstin; if (sg && gstinErr(sg)) return toast('Ship-to ' + gstinErr(sg));
   if (v.ship && v.ship.pin && !/^\d{6}$/.test(v.ship.pin)) return toast('Ship-to PIN code must be 6 digits');
   if (v.tr && v.tr.id && v.tr.id.length !== 15) return toast('Transporter ID must be 15 characters');
@@ -1501,7 +1591,7 @@ async function saveVoucher() {
   if (!v.partyId && ['sale', 'sret', 'cn', 'dn'].includes(v.type)) v.paid = v.total;
   if (v.type === 'quote') v.paid = 0;
   v.paid = Math.max(0, Math.min(num(v.paid), v.total)); if (!v.mode) v.mode = 'Cash';
-  if (t.stock < 0) { const needs = new Map(); v.lines.forEach(l => needs.set(l.itemId, (needs.get(l.itemId) || 0) + num(l.qty))); const old = F.isNew ? null : vch(v.id); if (!(await stockWarn(needs, old))) return; }
+  if (t.stock < 0) { const needs = new Map(); v.lines.forEach(l => needs.set(l.itemId, (needs.get(l.itemId) || 0) + num(l.qty))); const old = F.isNew ? null : vch(v.id); if (!(await stockWarn(needs, old))) return; if (!(await batchWarn(v.lines.filter(l => bLineKind(l) === 'out'), l => l.godown, old))) return; }
   await saveRec('vouchers', v); await bumpNo(v.type, v.no, v.date, v.type === 'sale' && v.nonGst);
   if (v.fromQuote) { const qv = vch(v.fromQuote); if (qv && qv.converted !== v.id) { qv.converted = v.id; qv.convertedNo = v.no; await saveRec('vouchers', qv); } }
   toast(v.appr === 'pending' ? `${t.hi} ${v.no} saved — waiting for approval` : `${t.hi} ${v.no} saved ✓`); F = null; replaceTo('v/' + v.id); cmpCashNotice(v);
@@ -1554,8 +1644,8 @@ function invoiceHTML(v, copy) {
   if (v.rcm) decl.push('Tax is payable on reverse charge basis. Tax amounts shown are payable by the recipient.');
   const cols = st ? `<th>#</th><th>Description</th><th>HSN/SAC</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Disc%</th><th class="n">Taxable</th><th class="n">GST%</th>${anyCess ? '<th class="n">Cess</th>' : ''}<th class="n">Tax</th><th class="n">Amount</th>`
     : `<th>#</th><th>Description</th><th>HSN/SAC</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Disc%</th><th class="n">Amount</th>`;
-  const rowsH = v.lines.map((l, i) => st ? `<tr><td>${i + 1}</td><td>${esc(l.name)}</td><td>${esc(l.hsn)}</td><td class="n">${qf(l.qty)} ${esc(l.unit)}</td><td class="n">${nfa(l.rate)}</td><td class="n">${num(l.disc) ? num(l.disc) : ''}</td><td class="n">${nfa(l.taxable)}</td><td class="n">${num(l.gst)}</td>${anyCess ? `<td class="n">${num(l.cessAmt) ? nfa(l.cessAmt) : ''}</td>` : ''}<td class="n">${nfa(l.tax)}</td><td class="n">${nfa(l.amount)}</td></tr>`
-    : `<tr><td>${i + 1}</td><td>${esc(l.name)}</td><td>${esc(l.hsn)}</td><td class="n">${qf(l.qty)} ${esc(l.unit)}</td><td class="n">${nfa(l.rate)}</td><td class="n">${num(l.disc) ? num(l.disc) : ''}</td><td class="n">${nfa(l.taxable)}</td></tr>`).join('');
+  const rowsH = v.lines.map((l, i) => st ? `<tr><td>${i + 1}</td><td>${esc(l.name)}${invBatch(l)}</td><td>${esc(l.hsn)}</td><td class="n">${qf(l.qty)} ${esc(l.unit)}</td><td class="n">${nfa(l.rate)}</td><td class="n">${num(l.disc) ? num(l.disc) : ''}</td><td class="n">${nfa(l.taxable)}</td><td class="n">${num(l.gst)}</td>${anyCess ? `<td class="n">${num(l.cessAmt) ? nfa(l.cessAmt) : ''}</td>` : ''}<td class="n">${nfa(l.tax)}</td><td class="n">${nfa(l.amount)}</td></tr>`
+    : `<tr><td>${i + 1}</td><td>${esc(l.name)}${invBatch(l)}</td><td>${esc(l.hsn)}</td><td class="n">${qf(l.qty)} ${esc(l.unit)}</td><td class="n">${nfa(l.rate)}</td><td class="n">${num(l.disc) ? num(l.disc) : ''}</td><td class="n">${nfa(l.taxable)}</td></tr>`).join('');
   const totQ = qf(v.lines.reduce((s, l) => s + num(l.qty), 0));
   const totRow = st ? `<tr><td></td><td colspan="2"><b>Total</b></td><td class="n"><b>${totQ}</b></td><td></td><td></td><td class="n"><b>${nfa(v.taxable)}</b></td><td></td>${anyCess ? `<td class="n"><b>${nfa(v.cess)}</b></td>` : ''}<td class="n"><b>${nfa(r2(v.cgst + v.sgst + v.igst))}</b></td><td class="n"><b>${nfa(r2(v.taxable + taxT))}</b></td></tr>`
     : `<tr><td></td><td colspan="2"><b>Total</b></td><td class="n"><b>${totQ}</b></td><td></td><td></td><td class="n"><b>${nfa(v.taxable)}</b></td></tr>`;
@@ -1603,7 +1693,7 @@ function vView(id) {
     if (v.type === 'exp') { const sp = expSplit(v); rows.push(['Category', esc(v.category)], ['Amount', `<b>${inr(v.amount)}</b>`], ['Mode', esc(v.mode)]); if (v.vendor) rows.push(['Vendor', esc(v.vendor)]); if (v.vgstin) rows.push(['Vendor GSTIN', esc(v.vgstin)]); if (sp.gst) rows.push(['GST', inr(sp.gst)], ['GST credit claimable', inr(sp.itc)]); if (num(v.tds)) rows.push([`TDS deducted (${tdsSecOf(v)})`, inr(v.tds)], ['Paid to vendor', inr(r2(num(v.amount) - num(v.tds)))]); rows.push(['Business / Personal', sp.personal ? 'Personal (Drawings)' : sp.pct < 100 ? `${sp.pct}% business — ${inr(sp.biz)} expense, ${inr(sp.pers)} drawings` : 'Business']); if (v.km) rows.push(['Odometer / km', esc(v.km)]); if (v.photo) rows.push(['Bill photo', `<img id="vw_photo" src="${v.photo}" style="max-width:180px;border-radius:8px" onclick="openOv('<img src=&quot;'+this.src+'&quot; style=&quot;max-width:100%&quot;>',1)">`]); }
     if (v.entries) { v.entries.forEach(e => rows.push([esc(accName(e.a)), e.dr ? `Dr ${inr(e.dr)}` : `Cr ${inr(e.cr)}`])); if (v.narration) rows.push(['Narration', esc(v.narration)]); }
     if (v.type === 'prod') { const o = item(v.outItem); rows.push(['Produced', `<b>${esc(o ? o.name : '?')}</b> — ${qf(v.outQty)} ${esc(o ? o.unit : '')}`]); (v.lines || []).forEach(l => { const it = item(l.itemId); rows.push(['Used', `${esc(it ? it.name : '?')} — ${qf(l.qty)} ${esc(it ? it.unit : '')}`]); }); }
-    if (v.type === 'stx') { rows.push(['From godown', `<b id="stxFrom">${esc(gdName(v.from))}</b>`], ['To godown', `<b id="stxTo">${esc(gdName(v.to))}</b>`]); (v.lines || []).forEach(l => { const it = item(l.itemId); rows.push(['Item', `${esc(it ? it.name : l.name || '?')} — ${qf(l.qty)} ${esc(it ? it.unit : l.unit || '')}`]); }); if (v.narration) rows.push(['Narration', esc(v.narration)]); }
+    if (v.type === 'stx') { rows.push(['From godown', `<b id="stxFrom">${esc(gdName(v.from))}</b>`], ['To godown', `<b id="stxTo">${esc(gdName(v.to))}</b>`]); (v.lines || []).forEach(l => { const it = item(l.itemId); rows.push(['Item', `${esc(it ? it.name : l.name || '?')} — ${qf(l.qty)} ${esc(it ? it.unit : l.unit || '')}${l.batch !== undefined ? ` <span class="mu">· Batch ${esc(batchLbl(l.batch))}</span>` : ''}`]); }); if (v.narration) rows.push(['Narration', esc(v.narration)]); }
     rows.unshift(['Date', fd(v.date)], ['No', esc(v.no)]); if (v.note) rows.push(['Note', esc(v.note)]);
     h += `<div class="card">${rows.map(([k, x]) => `<div class="kv"><span>${k}</span><span style="text-align:right">${x}</span></div>`).join('')}</div>
     <div class="btns">${v.type === 'payin' || v.type === 'payout' ? `<button class="btn ghost" onclick="shareV('${v.id}')">💬 WhatsApp</button>` : ''}<button class="btn sec" onclick="go('edit/${v.id}')">✎ Edit</button><button class="btn dan" onclick="delV('${v.id}')">🗑 Delete</button></div>`;
@@ -1616,6 +1706,7 @@ function vView(id) {
   const cs = $('#copySel'); if (cs) cs.onchange = () => { const w = $('.inv-wrap'); const k = cs.value; w.innerHTML = invoiceHTML(v, k && k !== 'all' ? COPIES.find(x => x[0] === k)[1] : k === 'all' ? COPIES[0][1] : ''); fitInv(); };
   fitInv();
 }
+function invBatch(l) { if (l.batch === undefined || l.svc) return ''; const mt = (l.batch && (batchMeta().get(l.itemId) || new Map()).get(l.batch)) || {}, e = l.exp || mt.exp, m = l.mfg || mt.mfg; return `<div class="ib" style="font-size:10.5px;color:#555">Batch ${esc(batchLbl(l.batch))}${m ? ' · Mfg ' + fd(m) : ''}${e ? ' · Exp ' + fd(e) : ''}</div>`; }
 function fitInv() { const w = $('.inv-wrap'); if (!w) return; const inv = $('.inv', w); inv.style.zoom = Math.min(1, (w.clientWidth - 2) / 680); }
 window.addEventListener('resize', fitInv);
 function printV(id, pdf) {
@@ -2078,6 +2169,15 @@ function stxAvail(gid, oldV) {
   if (oldV && oldV.type === 'stx') (oldV.lines || []).forEach(l => { const q = num(l.qty); if ((oldV.from || 'main') === gid) m.set(l.itemId, (m.get(l.itemId) || 0) + q); if ((oldV.to || 'main') === gid) m.set(l.itemId, (m.get(l.itemId) || 0) - q); });
   return m;
 }
+function stxUsed(v, l, skip) { const m = new Map(); v.lines.forEach((x, j) => { if (j === skip || x.itemId !== l.itemId) return; const b = x.batch || ''; m.set(b, (m.get(b) || 0) + num(x.qty)); }); return m; }
+function stxBatchHTML(v, l, i, old) {
+  if (!isBatch(item(l.itemId))) return '';
+  const av = batchAvail(l.itemId, v.from, old), used = stxUsed(v, l, i);
+  if (l.batch === undefined) l.batch = fefoPick(av, used);
+  const opts = av.filter(o => o.qty - (used.get(o.batch) || 0) > 1e-9 || o.batch === (l.batch || ''));
+  if (!opts.some(o => o.batch === (l.batch || ''))) opts.push({ batch: l.batch || '', qty: 0 });
+  return `<div class="lb" style="margin-top:6px">Batch (in ${esc(gdName(v.from))})</div><select data-bt="1">${opts.map(o => `<option value="${esc(o.batch)}" ${o.batch === (l.batch || '') ? 'selected' : ''}>${esc([batchLbl(o.batch), expTxt(o), qf(r2(o.qty - (used.get(o.batch) || 0))) + ' left'].filter(Boolean).join(' · '))}</option>`).join('')}</select>`;
+}
 function vStxForm(existing) {
   const route = location.hash;
   if (!gdMulti() && !existing) { toast('Add a second godown first (More › Godowns)'); return replaceTo('godowns'); }
@@ -2088,17 +2188,17 @@ function vStxForm(existing) {
   $('#main').innerHTML = `<div class="card"><div class="f2"><div class="f"><label>No</label><input id="st_no" value="${esc(v.no)}"></div><div class="f"><label>Date</label><input type="date" id="st_date" value="${v.date}"></div></div>
   <div class="f2"><div class="f"><label>From godown *</label><select id="st_from">${gopt(v.from)}</select></div><div class="f"><label>To godown *</label><select id="st_to">${gopt(v.to)}</select></div></div></div>
   <div class="sect">Items to move (${v.lines.length})</div>
-  <div id="st_lines">${v.lines.map((l, i) => { const it = item(l.itemId); return `<div class="line" data-i="${i}"><div class="hd"><b>${esc(it ? it.name : l.name || '?')}</b><span class="tag x">In ${esc(gdName(v.from))}: ${qf(av.get(l.itemId) || 0)} ${esc(it ? it.unit : '')}</span><button class="x" data-rm="${i}">×</button></div><div class="lb">Qty to move (${esc(it ? it.unit : '')})</div><input data-k="qty" inputmode="decimal" value="${l.qty}"></div>`; }).join('')}</div>
+  <div id="st_lines">${v.lines.map((l, i) => { const it = item(l.itemId); return `<div class="line" data-i="${i}"><div class="hd"><b>${esc(it ? it.name : l.name || '?')}</b><span class="tag x">In ${esc(gdName(v.from))}: ${qf(av.get(l.itemId) || 0)} ${esc(it ? it.unit : '')}</span><button class="x" data-rm="${i}">×</button></div><div class="lb">Qty to move (${esc(it ? it.unit : '')})</div><input data-k="qty" inputmode="decimal" value="${l.qty}">${stxBatchHTML(v, l, i, old)}</div>`; }).join('')}</div>
   <button class="btn sec full" id="st_add" style="margin-bottom:12px">+ Add Item</button>
   <div class="card"><div class="f" style="margin:0"><label>Narration</label><input id="st_narr" value="${esc(v.narration || '')}" placeholder="e.g. Sent by tempo MH04 AB 1234"></div></div>`;
   savebar(`<button class="btn full" id="st_save">Save</button>`);
   const rd = () => { v.no = $('#st_no').value.trim(); v.date = $('#st_date').value; v.from = $('#st_from').value; v.to = $('#st_to').value; v.narration = $('#st_narr').value.trim(); };
-  $('#st_from').onchange = () => { rd(); vStxForm(existing); };
   $('#st_to').onchange = () => { rd(); };
-  $$('#st_lines .line').forEach(el => { const i = +el.dataset.i; $('input', el).oninput = e => { v.lines[i].qty = e.target.value; }; $('[data-rm]', el).onclick = () => { rd(); v.lines.splice(i, 1); vStxForm(existing); }; });
-  $('#st_add').onclick = () => { rd(); pickItem(null, it => { if (!it) return; if (it.type === 'service') return toast('Services have no stock to move'); if (!v.lines.some(l => l.itemId === it.id)) v.lines.push({ itemId: it.id, name: it.name, unit: it.unit || '', qty: 1 }); vStxForm(existing); }, 'finished'); };
+  $$('#st_lines .line').forEach(el => { const i = +el.dataset.i; $('input[data-k]', el).oninput = e => { v.lines[i].qty = e.target.value; }; $('[data-rm]', el).onclick = () => { rd(); v.lines.splice(i, 1); vStxForm(existing); }; const bs = $('select[data-bt]', el); if (bs) bs.onchange = () => { rd(); v.lines[i].batch = bs.value; vStxForm(existing); }; });
+  $('#st_from').onchange = () => { rd(); v.lines.forEach((l, i) => { if (!isBatch(item(l.itemId))) return; const av = batchAvail(l.itemId, v.from, old), u = stxUsed(v, l, i), o = av.find(x => x.batch === (l.batch || '')); if (!o || o.qty - (u.get(o.batch) || 0) <= 1e-9) l.batch = fefoPick(av, u); }); vStxForm(existing); };
+  $('#st_add').onclick = () => { rd(); pickItem(null, it => { if (!it) return; if (it.type === 'service') return toast('Services have no stock to move'); if (isBatch(it)) { const nl = { itemId: it.id, name: it.name, unit: it.unit || '', qty: 1 }; nl.batch = fefoPick(batchAvail(it.id, v.from, old), stxUsed(v, nl, -1)); v.lines.push(nl); } else if (!v.lines.some(l => l.itemId === it.id)) v.lines.push({ itemId: it.id, name: it.name, unit: it.unit || '', qty: 1 }); vStxForm(existing); }, 'finished'); };
   $('#st_save').onclick = async () => {
-    rd(); v.lines = v.lines.map(l => { const it = item(l.itemId); return { itemId: l.itemId, name: it ? it.name : l.name, unit: it ? (it.unit || '') : (l.unit || ''), qty: num(l.qty) }; }).filter(l => l.qty > 0);
+    rd(); v.lines = v.lines.map(l => { const it = item(l.itemId), r = { itemId: l.itemId, name: it ? it.name : l.name, unit: it ? (it.unit || '') : (l.unit || ''), qty: num(l.qty) }; if (isBatch(it)) r.batch = l.batch || ''; return r; }).filter(l => l.qty > 0);
     if (!v.from || !v.to) return toast('Select both godowns'); if (v.from === v.to) return toast('From and To godown must be different');
     if (!v.lines.length) { vStxForm(existing); return toast('Add at least one item (qty > 0)'); }
     if (!v.date) return toast('Enter the date');
@@ -2106,6 +2206,7 @@ function vStxForm(existing) {
     v.lines.forEach(l => need.set(l.itemId, (need.get(l.itemId) || 0) + l.qty));
     need.forEach((q, id) => { const it = item(id), have = a2.get(id) || 0; if (q > have + 1e-9) short.push(`${esc(it ? it.name : '?')} (in ${esc(gdName(v.from))}: ${qf(have)}, moving: ${qf(q)})`); });
     if (short.length && !(await ask(`Low stock in ${esc(gdName(v.from))}:<br><br>${short.join('<br>')}<br><br>Save anyway? Stock in this godown will go negative.`, { ok: 'Yes, Save', cancel: 'Cancel' }))) return;
+    if (!short.length && !(await batchWarn(v.lines.filter(l => isBatch(item(l.itemId))), () => v.from, F.isNew ? null : vch(v.id)))) return;
     try { await saveRec('vouchers', v); } catch (e) { return; }
     await bumpNo('stx', v.no); toast('Stock transfer saved ✓'); F = null; replaceTo('v/' + v.id);
   };
@@ -2460,6 +2561,7 @@ const ALL_REPORTS = [
   ['ewb', '🚚', 'E-way Bill Register', 'Invoices above ₹50,000', 'gst'],
   ['stock', '📦', 'Stock Summary', 'Quantity and value', 'all'],
   ['gstock', '🏬', 'Godown-wise Stock', 'Quantity and value in each godown', 'all'],
+  ['bstock', '🧪', 'Batch-wise Stock', 'Batch no, mfg and expiry date, quantity and value', 'all'],
   ['outstanding', '👥', 'Party Outstanding', 'Receivables / payables', 'all'],
   ['pl', '📈', 'Profit & Loss', 'Trading and profit & loss account', 'all'],
   ['bs', '🏛', 'Balance Sheet', 'Assets and liabilities (Schedule III or simple)', 'all'],
@@ -2773,6 +2875,17 @@ function buildReport(name) {
     R.sections.push({ cols: [C_('Item'), C_('Unit'), C_('Purch. Rate', 1), ...ids.flatMap(g => [C_(gdName(g) + ' Qty', 1), C_(gdName(g) + ' Value', 1)]), C_('Total Qty', 1), C_('Total Value', 1)], rows, total: tot });
     R.cards = [['Godowns', ids.length], ['Stock Value', inr(sumCol(rows, n + 1))]];
     R.note = 'Value = qty × purchase rate (positive stock only). Total matches the Stock Summary. Entries without a godown count in Main.';
+  }
+  if (name === 'bstock') {
+    R.title = 'Batch-wise Stock'; R.asOf = true;
+    const B = batchStock(null, null, RANGE.to), rows = [];
+    [...S.items].filter(i => i.type !== 'service').sort((a, b) => a.name.localeCompare(b.name)).forEach(i => {
+      const rs = B.filter(r => r.itemId === i.id && Math.abs(r.qty) > 1e-9), tq = rs.reduce((a, r) => a + r.qty, 0), rate = num(i.purchaseRate);
+      rs.forEach(r => rows.push([i.name, batchLbl(r.batch), r.mfg ? fd(r.mfg) : '', r.exp ? fd(r.exp) : '', gdName(r.godown), r.qty, i.unit, rate, tq > 1e-9 ? r2(r.qty * rate) : 0]));
+    });
+    R.sections.push({ cols: [C_('Item'), C_('Batch'), C_('Mfg'), C_('Expiry'), C_('Godown'), C_('Qty', 1), C_('Unit'), C_('Purch. Rate', 1), C_('Value', 1)], rows, total: ['Total', `${rows.filter(r => r[1] !== NOBATCH).length} batches`, '', '', '', '', '', '', sumCol(rows, 8)] });
+    R.cards = [['Batches', rows.filter(r => r[1] !== NOBATCH).length], ['Stock Value', inr(sumCol(rows, 8))]];
+    R.note = 'Value = qty × purchase rate. Opening stock and entries without a batch show as (no batch), so the total matches the Stock Summary. Batches are listed earliest expiry first.';
   }
   if (name === 'outstanding') {
     R.title = 'Party Outstanding'; R.asOf = true;
