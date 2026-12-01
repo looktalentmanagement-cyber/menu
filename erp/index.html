@@ -663,6 +663,26 @@ function stockAsOf(itemId, date) {
   }
   return s;
 }
+/* Godowns: quantities per godown from the same voucher lines (no godown = Main). compute()/stockAsOf() stay the source of totals. */
+function gdList() { const g = (S.settings.godowns || []).map(x => typeof x === 'string' ? { id: x === 'Main' ? 'main' : x, name: x } : x).filter(x => x && x.id); return g.length ? g : [{ id: 'main', name: 'Main' }]; }
+function gdMulti() { return gdList().length > 1; }
+function gdName(id) { const g = gdList().find(x => x.id === (id || 'main')); return g ? g.name : (id || 'Main'); }
+function gdOpen(it) { // opening qty per godown; Main takes whatever the per-godown split does not cover, so the sum always equals openStock
+  const m = new Map(), og = it.openGd || {}; let other = 0;
+  Object.keys(og).forEach(k => { if (k !== 'main' && num(og[k])) { m.set(k, num(og[k])); other += num(og[k]); } });
+  const mainQ = num(it.openStock) - other; if (Math.abs(mainQ) > 1e-9) m.set('main', mainQ);
+  return m;
+}
+function gdStock(date) { // Map itemId -> Map godownId -> qty, as on date (inclusive); no date = all entries
+  const res = new Map(); const add = (iid, g, q) => { if (!res.has(iid)) res.set(iid, new Map()); const m = res.get(iid); g = g || 'main'; m.set(g, (m.get(g) || 0) + q); };
+  S.items.forEach(i => { if (i.type !== 'service') gdOpen(i).forEach((q, g) => add(i.id, g, q)); });
+  for (const v of S.vouchers) {
+    if (date && v.date > date) continue; const t = VT[v.type]; if (!t) continue;
+    if (t.lines && t.stock) for (const l of v.lines) add(l.itemId, l.godown, t.stock * num(l.qty));
+    if (v.type === 'prod') { add(v.outItem, v.godown, num(v.outQty)); for (const l of v.lines || []) add(l.itemId, l.godown, -num(l.qty)); }
+  }
+  return res;
+}
 function vAmount(v) { return num(v.lines ? v.total : v.type === 'prod' ? 0 : v.amount); }
 function vParty(v) { if (v.entries) return v.entries.map(e => accName(e.a)).slice(0, 2).join(' / '); const p = v.partyId && party(v.partyId); return p ? p.name : (v.type === 'exp' ? (v.category || 'Expense') : v.type === 'prod' ? ((item(v.outItem) || {}).name || '') : (v.lines ? (v.walkName || 'Walk-in / Cash') : '')); }
 
@@ -882,6 +902,7 @@ function route() {
       case 'compliance': return vCompliance(q);
       case 'fa': return vFa(q);
       case 'approvals': return vApprovals();
+      case 'godowns': return vGodowns();
       default: go('home');
     }
   } catch (e) { console.warn(e); $('#main').innerHTML = emptyBox('⚠️', 'Something went wrong', esc(e.message)); }
@@ -1067,6 +1088,7 @@ function vItemForm(id, q) {
     S.vouchers.forEach(v => { const t = VT[v.type]; if (t.lines && t.stock) v.lines.forEach(l => { if (l.itemId === it.id) mv.push({ v, q: t.stock * num(l.qty) }); }); if (v.type === 'prod') { if (v.outItem === it.id) mv.push({ v, q: num(v.outQty) }); (v.lines || []).forEach(l => { if (l.itemId === it.id) mv.push({ v, q: -num(l.qty) }); }); } });
     mv.sort((a, b) => vSort(a.v, b.v));
     hist = `<div class="grid2"><div class="stat ${st < 0 ? 'r' : 'b'}"><div class="l">Current Stock</div><div class="v" id="curStock">${qf(st)} ${esc(it.unit)}</div></div>${can('cost') ? `<div class="stat"><div class="l">Stock Value</div><div class="v">${inr(st * num(it.purchaseRate))}</div></div>` : ''}</div>
+    ${gdMulti() ? `<div class="card" id="itemGd" style="font-size:13px">${(() => { const m = gdStock().get(it.id) || new Map(); return gdList().map(g => `<div class="kv"><span>${esc(g.name)}</span><b>${qf(r2(m.get(g.id) || 0))} ${esc(it.unit)}</b></div>`).join(''); })()}</div>` : ''}
     <div class="sect">Stock Movement</div><div class="list">${mv.length ? mv.slice(0, 50).map(m => `<div class="row" onclick="go('v/${m.v.id}')"><div class="m"><div class="t">${esc(VT[m.v.type].hi)} · ${esc(m.v.no)}</div><div class="s">${fd(m.v.date)} · ${esc(vParty(m.v))}</div></div><div class="rt a ${m.q < 0 ? 'rd' : 'gr'}">${m.q > 0 ? '+' : ''}${qf(m.q)}</div></div>`).join('') : emptyBox('📭', 'No movement yet', '')}</div>`;
   }
   $('#main').innerHTML = `${hist}<div class="sect">${isNew ? 'Item Details' : 'Edit Item'}</div><div class="card">
@@ -1076,17 +1098,21 @@ function vItemForm(id, q) {
   <div class="f2"><div class="f"><label>Sale Rate (₹${gstCo ? ', excl. GST' : ''})</label><input id="i_saleRate" inputmode="decimal" value="${it.saleRate ?? ''}"></div><div class="f"><label>Purchase Rate (₹)</label><input id="i_purchaseRate" inputmode="decimal" value="${it.purchaseRate ?? ''}"></div></div>
   <div id="i_gstBox" style="display:${gstCo ? 'block' : 'none'}"><div class="f"><label>GST %</label><div class="seg wrap" id="i_gst">${GSTR.map(g => `<button type="button" data-v="${g}" class="${num(it.gst) === g ? 'on' : ''}" onclick="segPick(this)">${g}%</button>`).join('')}</div></div>
   <div class="f"><label>Cess % (optional)</label><input id="i_cess" inputmode="decimal" value="${num(it.cess) || ''}" placeholder="0"></div></div>
-  <div class="f2" id="i_stockBox" style="display:${svc ? 'none' : 'grid'}"><div class="f"><label>Opening Stock</label><input id="i_openStock" inputmode="decimal" value="${it.openStock ?? ''}"></div><div class="f"><label>Low Stock Alert</label><input id="i_lowStock" inputmode="decimal" value="${it.lowStock ?? ''}"></div></div>
+  <div class="f2" id="i_stockBox" style="display:${svc ? 'none' : 'grid'}"><div class="f"><label>Opening Stock${gdMulti() ? ' (total)' : ''}</label><input id="i_openStock" inputmode="decimal" value="${it.openStock ?? ''}"${gdMulti() ? ' readonly' : ''}></div><div class="f"><label>Low Stock Alert</label><input id="i_lowStock" inputmode="decimal" value="${it.lowStock ?? ''}"></div></div>
+  ${gdMulti() ? `<div id="i_gdBox" style="display:${svc ? 'none' : 'block'}"><div class="lb" style="margin-bottom:4px">Opening stock per godown</div><div class="f2">${(() => { const om = gdOpen(it); return gdList().map(g => `<div class="f"><label>${esc(g.name)}</label><input data-ogd="${esc(g.id)}" inputmode="decimal" value="${om.has(g.id) ? r2(om.get(g.id)) : ''}" placeholder="0"></div>`).join(''); })()}</div></div>` : ''}
   <div class="f"><label>Category</label><input id="i_category" list="catl" value="${esc(it.category)}"><datalist id="catl">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
   ${isNew ? '' : `<button class="btn dan full" onclick="delItem('${it.id}')">Delete Item</button>`}</div>`;
-  $('#i_type').onseg = t => { $('#i_hsnL').textContent = t === 'service' ? 'SAC Code' : 'HSN Code'; $('#i_stockBox').style.display = t === 'service' ? 'none' : 'grid'; };
+  $('#i_type').onseg = t => { $('#i_hsnL').textContent = t === 'service' ? 'SAC Code' : 'HSN Code'; $('#i_stockBox').style.display = t === 'service' ? 'none' : 'grid'; const gb = $('#i_gdBox'); if (gb) gb.style.display = t === 'service' ? 'none' : 'block'; };
+  const ogSum = () => r2($$('#i_gdBox [data-ogd]').reduce((a, x) => a + num(x.value), 0));
+  $$('#i_gdBox [data-ogd]').forEach(x => x.oninput = () => { $('#i_openStock').value = ogSum(); });
   const sb = document.createElement('div'); sb.className = 'savebar'; sb.id = 'fab'; sb.innerHTML = `<button class="btn full" id="saveItem">Save</button>`; document.body.appendChild(sb);
   $('#saveItem').onclick = async () => {
     const r = { ...it }; r.name = $('#i_name').value.trim(); if (!r.name) return toast('Enter the item name');
     if (S.items.some(x => x.id !== r.id && x.name.toLowerCase() === r.name.toLowerCase())) return toast('An item with this name already exists');
     r.type = segVal('i_type'); r.unit = $('#i_unit').value; r.hsn = $('#i_hsn').value.trim(); r.saleRate = num($('#i_saleRate').value); r.purchaseRate = num($('#i_purchaseRate').value);
     if (r.hsn && !/^\d{2,8}$/.test(r.hsn)) return toast('HSN/SAC must be 2–8 digits');
-    r.gst = num(segVal('i_gst')); r.cess = num($('#i_cess').value); r.openStock = r.type === 'service' ? 0 : num($('#i_openStock').value); r.lowStock = r.type === 'service' ? 0 : num($('#i_lowStock').value); r.category = $('#i_category').value.trim();
+    r.gst = num(segVal('i_gst')); r.cess = num($('#i_cess').value); r.openStock = r.type === 'service' ? 0 : num($('#i_openStock').value);
+    if (gdMulti()) { if (r.type === 'service') delete r.openGd; else { r.openGd = {}; $$('#i_gdBox [data-ogd]').forEach(x => { if (num(x.value)) r.openGd[x.dataset.ogd] = num(x.value); }); r.openStock = ogSum(); } } r.lowStock = r.type === 'service' ? 0 : num($('#i_lowStock').value); r.category = $('#i_category').value.trim();
     await saveRec('items', r); toast('Item saved ✓');
     if (q.ret === '1' && window.PENDING_ITEM_CB) { window.PENDING_RESULT = { cb: window.PENDING_ITEM_CB, r }; window.PENDING_ITEM_CB = null; goBack(); return; }
     isNew ? replaceTo('stock') : goBack();
@@ -1246,7 +1272,7 @@ function exportLedger(id) {
 /* ================= More ================= */
 function vMore() {
   hdr('More', { right: searchBtn() });
-  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['bill?f=quote', '📝', 'Quotations'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
+  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['godowns', '🏬', 'Godowns'], ['bill?f=quote', '📝', 'Quotations'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
   $('#main').innerHTML = `<div class="mgrid">${m.map(([h, i, l]) => `<button onclick="go('${h}')"><span class="i">${i}</span>${l}</button>`).join('')}</div>
   <div class="card"><h3>New Entry</h3><div class="btns"><button class="btn" onclick="go('new/sale')">+ Sales Invoice</button><button class="btn sec" onclick="go('new/purchase')">+ Purchase Bill</button><button class="btn ghost" onclick="go('new/quote')">+ Quotation</button></div></div>
   <div class="card"><div class="kv"><span>Business</span><b>${esc(co().name)}</b></div><div class="kv"><span>Tax mode</span><span id="moreTax">${TAXMODES.find(x => x[0] === taxMode())[1]}</span></div>${isGstCo() ? `<div class="kv"><span>GSTIN</span><span>${esc(co().gstin || '—')}</span></div>` : ''}<div class="kv"><span>Data</span><span>${S.items.length} items · ${S.parties.length} parties · ${S.vouchers.length} entries</span></div></div>`;
@@ -1390,18 +1416,22 @@ function lineHTML(l, i) {
   const tg = lineTag(l);
   return `<div class="line" data-i="${i}"><div class="hd"><b>${esc(l.name)}${l.hsn ? `<span class="mu" style="font-weight:400;font-size:11.5px"> · ${l.svc ? 'SAC' : 'HSN'} ${esc(l.hsn)}</span>` : ''}</b>${tg ? `<span class="tag x">${tg}</span>` : ''}<button class="x" aria-label="Remove" data-rm="${i}">×</button></div>
   <div class="f3"><div><div class="lb">Qty (${esc(l.unit)})</div><input data-k="qty" inputmode="decimal" value="${l.qty}"></div><div><div class="lb">Rate ₹</div><input data-k="rate" inputmode="decimal" value="${l.rate}"></div><div><div class="lb">Disc %</div><input data-k="disc" inputmode="decimal" value="${num(l.disc) || ''}" placeholder="0"></div></div>
+  ${gdLine(l) ? `<div class="gdl" style="margin-top:6px"><div class="lb">Godown</div><select data-gd="1">${gdList().map(g => `<option value="${esc(g.id)}" ${g.id === (l.godown || 'main') ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>` : ''}
   <div class="ft"><span class="lt">${lineFt(l)}</span><b class="la">${inr(l.amount)}</b></div></div>`;
 }
+function gdLine(l) { return gdMulti() && F && VT[F.v.type].stock && !l.svc; }
 function lineFt(l) { return showTax(F.v) ? `Taxable ${inr(l.taxable)} + GST ${inr(l.tax)}${l.cessAmt ? ' + Cess ' + inr(l.cessAmt) : ''}` : `Amount ${inr(l.taxable)}`; }
 function bindLine(el) {
   const i = +el.dataset.i; const l = F.v.lines[i];
   $$('input', el).forEach(inp => inp.oninput = () => { l[inp.dataset.k] = inp.value === '' ? 0 : num(inp.value); calcVoucher(F.v); $('.lt', el).textContent = lineFt(l); $('.la', el).textContent = inr(l.amount); updTotals(); });
   $('[data-rm]', el).onclick = () => { F.v.lines.splice(i, 1); drawVForm(); };
+  const gs = $('select[data-gd]', el); if (gs) gs.onchange = () => { l.godown = gs.value; F.gd = gs.value; };
 }
 function addLine(it) {
-  const v = F.v; const ex = v.lines.find(l => l.itemId === it.id);
+  const v = F.v, gd = gdMulti() && VT[v.type].stock && it.type !== 'service' ? (gdList().some(g => g.id === F.gd) ? F.gd : gdList()[0].id) : null;
+  const ex = gd ? null : v.lines.find(l => l.itemId === it.id); // with godowns, a second line of the same item can come from another godown
   if (ex) { ex.qty = num(ex.qty) + 1; toast(`${it.name}: qty ${qf(ex.qty)}`); }
-  else v.lines.push({ itemId: it.id, name: it.name, hsn: it.hsn || '', unit: it.unit, qty: 1, rate: defRate(it, v.type), disc: 0, gst: num(it.gst), cess: num(it.cess), svc: it.type === 'service' });
+  else v.lines.push({ itemId: it.id, name: it.name, hsn: it.hsn || '', unit: it.unit, qty: 1, rate: defRate(it, v.type), disc: 0, gst: num(it.gst), cess: num(it.cess), svc: it.type === 'service', ...(gd ? { godown: gd } : {}) });
   drawVForm();
 }
 function updTotals() {
@@ -1458,6 +1488,7 @@ async function saveVoucher() {
   if ((v.type === 'cn' || v.type === 'dn') && !v.refId && !(v.ref || '').trim()) return toast('Select the original invoice');
   v.lines = v.lines.filter(l => num(l.qty) > 0);
   if (!v.lines.length) { drawVForm(); return toast('Add at least one item (qty > 0)'); }
+  if (gdMulti() && t.stock) v.lines.forEach(l => { if (!l.svc && !l.godown) l.godown = 'main'; });
   const sg = v.ship && v.ship.gstin; if (sg && gstinErr(sg)) return toast('Ship-to ' + gstinErr(sg));
   if (v.ship && v.ship.pin && !/^\d{6}$/.test(v.ship.pin)) return toast('Ship-to PIN code must be 6 digits');
   if (v.tr && v.tr.id && v.tr.id.length !== 15) return toast('Transporter ID must be 15 characters');
@@ -2375,6 +2406,7 @@ const ALL_REPORTS = [
   ['cmp08', '🧾', 'CMP-08 (Composition)', 'Tax payable on turnover', 'composition'],
   ['ewb', '🚚', 'E-way Bill Register', 'Invoices above ₹50,000', 'gst'],
   ['stock', '📦', 'Stock Summary', 'Quantity and value', 'all'],
+  ['gstock', '🏬', 'Godown-wise Stock', 'Quantity and value in each godown', 'all'],
   ['outstanding', '👥', 'Party Outstanding', 'Receivables / payables', 'all'],
   ['pl', '📈', 'Profit & Loss', 'Trading and profit & loss account', 'all'],
   ['bs', '🏛', 'Balance Sheet', 'Assets and liabilities (Schedule III or simple)', 'all'],
@@ -2673,6 +2705,21 @@ function buildReport(name) {
     R.sections.push({ cols: [C_('Item'), C_('Type'), C_('Category'), C_('HSN'), C_('Qty', 1), C_('Unit'), C_('Purch. Rate', 1), C_('Value', 1), C_('Alert')], rows, total: ['Total', `${rows.length} items`, '', '', '', '', '', sumCol(rows, 7), ''] });
     R.cards = [['Items', rows.length], ['Stock Value', inr(sumCol(rows, 7))], ['Low Stock', rows.filter(r => r[8]).length]];
     R.note = 'Value = qty × purchase rate (positive stock only). Services are not stocked.';
+  }
+  if (name === 'gstock') {
+    R.title = 'Godown-wise Stock'; R.asOf = true;
+    const G = gdList(), GS = gdStock(RANGE.to), ids = G.map(g => g.id);
+    GS.forEach(m => m.forEach((q, g) => { if (!ids.includes(g) && Math.abs(q) > 1e-9) ids.push(g); }));
+    const rows = [...S.items].filter(i => i.type !== 'service').sort((a, b) => a.name.localeCompare(b.name)).map(i => {
+      const m = GS.get(i.id) || new Map(), rate = num(i.purchaseRate), q = stockAsOf(i.id, RANGE.to), r = [i.name, i.unit, rate];
+      ids.forEach(g => { const gq = r2(m.get(g) || 0); r.push(gq, r2(Math.max(0, gq) * rate)); });
+      r.push(r2(q), r2(Math.max(0, q) * rate)); return r;
+    });
+    const n = 3 + ids.length * 2, tot = ['Total', `${rows.length} items`, ''];
+    ids.forEach((g, k) => tot.push('', sumCol(rows, 4 + k * 2))); tot.push('', sumCol(rows, n + 1));
+    R.sections.push({ cols: [C_('Item'), C_('Unit'), C_('Purch. Rate', 1), ...ids.flatMap(g => [C_(gdName(g) + ' Qty', 1), C_(gdName(g) + ' Value', 1)]), C_('Total Qty', 1), C_('Total Value', 1)], rows, total: tot });
+    R.cards = [['Godowns', ids.length], ['Stock Value', inr(sumCol(rows, n + 1))]];
+    R.note = 'Value = qty × purchase rate (positive stock only). Total matches the Stock Summary. Entries without a godown count in Main.';
   }
   if (name === 'outstanding') {
     R.title = 'Party Outstanding'; R.asOf = true;
@@ -3754,6 +3801,27 @@ function mcHomeCard() {
   const n = S.pend.filter(v => v.appr === 'pending').length, rj = S.pend.filter(v => v.appr === 'rejected').length;
   if (!n && !(rj && ROLE() === 'billing')) return '';
   return `<div class="card" id="mcBadge" onclick="go('approvals')" style="cursor:pointer;border-left:4px solid #f59e0b;display:flex;align-items:center;gap:8px">✅ <div style="flex:1"><b><span id="mcCount">${n}</span> ${n === 1 ? 'entry' : 'entries'} waiting for approval</b>${rj ? ` · ${rj} rejected` : ''}<div class="mu" style="font-size:12.5px">${canAppr() ? 'Tap to approve or reject' : 'The Owner / Manager will approve'}</div></div></div>`;
+}
+function vGodowns() {
+  hdr('Godowns', { back: true });
+  const G = gdList(), ed = can('masters'), GS = gdStock(), qty = new Map();
+  GS.forEach(m => m.forEach((q, gid) => qty.set(gid, (qty.get(gid) || 0) + 1 * (Math.abs(q) > 1e-9))));
+  $('#main').innerHTML = `<div class="card" style="font-size:13px">Keep stock in more than one place? Add each godown / warehouse here. With two or more godowns, every bill line and the item opening stock ask which godown. Entries without a godown count in <b>${esc(gdName('main'))}</b>.</div>
+  <div class="list" id="gdList">${G.map(x => `<div class="row" data-gid="${esc(x.id)}"><div class="av">🏬</div><div class="m">${ed ? `<input class="inp gdName" value="${esc(x.name)}" maxlength="40">` : `<div class="t">${esc(x.name)}</div>`}<div class="s">${qty.get(x.id) || 0} items with stock${x.id === 'main' ? ' · default' : ''}</div></div>${ed ? `<button class="btn ghost sm gdRen">Rename</button>` : ''}</div>`).join('')}</div>
+  ${ed ? `<div class="card"><h3>Add Godown</h3><div style="display:flex;gap:8px"><input class="inp" id="gdNew" maxlength="40" placeholder="e.g. Bhiwandi Warehouse"><button class="btn" id="gdAdd">Add</button></div></div>
+  <div class="btns"><button class="btn ghost" onclick="go('r/gstock')">Godown-wise Stock Report</button></div>` : ''}`;
+  if (!ed) return;
+  const clean = x => String(x || '').trim().replace(/\s+/g, ' ');
+  const dup = (n, id) => gdList().some(x => x.id !== id && x.name.toLowerCase() === n.toLowerCase());
+  $('#gdAdd').onclick = async () => {
+    const n = clean($('#gdNew').value); if (!n) return toast('Enter the godown name'); if (dup(n)) return toast('A godown with this name already exists');
+    S.settings.godowns = [...gdList(), { id: 'g' + uid(), name: n }]; await saveSettings(); dirty(); toast(`Godown ${n} added ✓`); vGodowns();
+  };
+  $$('#gdList .gdRen').forEach(b => b.onclick = async () => {
+    const row = b.closest('[data-gid]'), id = row.dataset.gid, n = clean($('.gdName', row).value);
+    if (!n) return toast('Enter the godown name'); if (dup(n, id)) return toast('A godown with this name already exists');
+    S.settings.godowns = gdList().map(x => x.id === id ? { ...x, name: n } : x); await saveSettings(); dirty(); toast('Godown renamed ✓'); vGodowns();
+  });
 }
 function vApprovals() {
   hdr('Approvals', { back: true });
