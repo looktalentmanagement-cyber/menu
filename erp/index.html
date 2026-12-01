@@ -290,7 +290,7 @@ async function delRec(store, id) {
 const AUD_T = 'audit';
 const AUD = { snap: null };
 const AUD_RT = { items: 'Item', parties: 'Party', vouchers: 'Voucher' };
-const AUD_SKIP = new Set(['updatedAt', 'createdAt', 'id', 'counters', 'pin', 'taxIn', 'posC', 'setupDone', 'appr', 'mkBy', 'mkAt', 'apprBy', 'apprAt', 'rejWhy']);
+const AUD_SKIP = new Set(['ostat', 'ostatAt', 'updatedAt', 'createdAt', 'id', 'counters', 'pin', 'taxIn', 'posC', 'setupDone', 'appr', 'mkBy', 'mkAt', 'apprBy', 'apprAt', 'rejWhy']);
 const AUD_BIG = new Set(['photo', 'img', 'logo', 'company.logo', 'billImg']);
 function audWho() { if (!clOn()) return 'This device'; return (CL.cfg.email || CL.cfg.name || 'User') + ' (' + (ROLES[ROLE()] || ROLE()) + ')'; }
 function audVal(x) { if (x === undefined || x === null || x === '') return '—'; if (typeof x === 'boolean') return x ? 'Yes' : 'No'; if (typeof x === 'number') return String(r2(x)); const t = String(x); return t.length > 40 ? t.slice(0, 37) + '…' : t; }
@@ -587,7 +587,8 @@ const einvOn = () => taxMode() === 'regular' && num(co().turnover) > EINV_LIMIT;
 const NOTE_REASONS = ['Sales Return', 'Post Sale Discount', 'Deficiency in services', 'Correction in Invoice', 'Change in POS', 'Finalization of Provisional assessment', 'Others'];
 const TMODES = [['1', 'Road'], ['2', 'Rail'], ['3', 'Air'], ['4', 'Ship']];
 const COMP_RATES = [[1, '1% — Manufacturer / Trader'], [5, '5% — Restaurant'], [6, '6% — Services / Others']];
-const SALES_SIDE = t => t !== 'purchase' && t !== 'pret';
+const SALES_SIDE = t => t !== 'purchase' && t !== 'pret' && t !== 'po';
+const ORD_T = ['so', 'po'], isOrd = t => ORD_T.includes(t), NOPOST = t => t === 'quote' || isOrd(t); // orders + quotations: no stock, ledger or return effect
 const vMode = v => v.taxMode || 'regular';
 function setPath(o, path, val) { const ks = path.split('.'); let x = o; for (let i = 0; i < ks.length - 1; i++) x = x[ks[i]] = (x[ks[i]] && typeof x[ks[i]] === 'object') ? x[ks[i]] : {}; x[ks[ks.length - 1]] = val; }
 function getPath(o, path) { return path.split('.').reduce((x, k) => x == null ? undefined : x[k], o); }
@@ -601,6 +602,8 @@ const VT = {
   cn: { label: 'Credit Note', hi: 'Credit Note', pre: () => 'CRN-', stock: 0, party: -1, kind: 'cust', lines: true, tag: 'r' },
   dn: { label: 'Debit Note', hi: 'Debit Note', pre: () => 'DBN-', stock: 0, party: 1, kind: 'cust', lines: true, tag: 'w' },
   quote: { label: 'Quotation / Estimate', hi: 'Quotation', pre: () => 'QT-', stock: 0, party: 0, kind: 'cust', lines: true, tag: 'x' },
+  so: { label: 'Sales Order', hi: 'Sales Order', pre: () => 'SO-', stock: 0, party: 0, kind: 'cust', lines: true, tag: 'x', ord: 'sale' },
+  po: { label: 'Purchase Order', hi: 'Purchase Order', pre: () => 'PO-', stock: 0, party: 0, kind: 'supp', lines: true, tag: 'x', ord: 'purchase' },
   payin: { label: 'Payment Received', hi: 'Payment In', pre: () => 'RC-', party: -1, kind: 'cust', tag: 'g' },
   payout: { label: 'Payment Made', hi: 'Payment Out', pre: () => 'PY-', party: 1, kind: 'supp', tag: 'r' },
   prod: { label: 'Production Entry', hi: 'Production', pre: () => 'PR-', tag: 'x' },
@@ -985,6 +988,7 @@ function route() {
       case 'exp': return b === 'new' ? vExpForm(null) : vExpList();
       case 'prod': return b === 'new' ? vProdForm(null) : vProdList();
       case 'stx': return b === 'new' ? vStxForm(null) : vStxList();
+      case 'orders': return vOrders(q);
       case 'reports': return vReports();
       case 'r': if (b === 'compliance') return vCompliance(q); if (q.acc) LEDGER_ACC = q.acc; return vReport(b);
       case 'accounts': return vAccounts();
@@ -1111,6 +1115,7 @@ function vRow(v) {
   if (v.nonGst) right += '<span class="tag x">Non-GST</span>';
   if (v.type === 'sale' || v.type === 'purchase') { const due = r2(num(v.total) - num(v.paid) - num(v.tds)); right += due <= 0 ? '<span class="tag g">Paid</span>' : (num(v.paid) ? '<span class="tag w">Partial</span>' : (v.partyId ? '<span class="tag r">Unpaid</span>' : '')); }
   if (v.type === 'quote' && v.converted) right += '<span class="tag g">Converted</span>';
+  if (isOrd(v.type)) { const st = ordStatus(v); right += `<span class="tag ${ORD_TAG[st]} ost">${st}</span>`; if (v.due) sub += ` · Delivery ${fd(v.due)}`; }
   if (v.appr === 'pending') right += '<span class="tag w">Pending approval</span>'; else if (v.appr === 'rejected') right += '<span class="tag r">Rejected</span>';
   return `<div class="row" onclick="go('v/${v.id}')"><div class="av" style="font-size:11px">${esc((v.no || '').slice(0, 4))}</div><div class="m"><div class="t">${esc(vParty(v) || t.hi)} <span class="tag ${t.tag}">${esc(v.no || '')}</span></div><div class="s">${sub}</div></div><div class="rt">${right}</div></div>`;
 }
@@ -1151,7 +1156,7 @@ function vBills(q) {
   fabBtn(newMenu);
 }
 function newMenu() {
-  const opts = [['new/sale', '₹', 'Sales Invoice'], ['new/purchase', '🛒', 'Purchase Bill'], ['new/quote', '📝', 'Quotation / Estimate'], ['pay/payin', '⬇', 'Payment In (received)'], ['pay/payout', '⬆', 'Payment Out (paid)'], ['new/sret', '↩', 'Sales Return (Credit Note)'], ['new/cn', '➖', 'Credit Note (price / discount)'], ['new/dn', '➕', 'Debit Note (extra charge)'], ['new/pret', '↪', 'Purchase Return (Debit Note)'], ['exp/new', '💸', 'Expense'], ['prod/new', '🏭', 'Production Entry'], ...(gdMulti() && canV('stx') ? [['stx/new', '🔀', 'Stock Transfer']] : []), ['acv/rcpt', '📥', 'Receipt (accounts)'], ['acv/pmt', '📤', 'Payment (accounts)'], ['acv/contra', '🔁', 'Contra (cash / bank)'], ['acv/jv', '📓', 'Journal']];
+  const opts = [['new/sale', '₹', 'Sales Invoice'], ['new/purchase', '🛒', 'Purchase Bill'], ['new/quote', '📝', 'Quotation / Estimate'], ['new/so', '📋', 'Sales Order'], ['new/po', '📦', 'Purchase Order'], ['orders', '📑', 'Orders (open)'], ['pay/payin', '⬇', 'Payment In (received)'], ['pay/payout', '⬆', 'Payment Out (paid)'], ['new/sret', '↩', 'Sales Return (Credit Note)'], ['new/cn', '➖', 'Credit Note (price / discount)'], ['new/dn', '➕', 'Debit Note (extra charge)'], ['new/pret', '↪', 'Purchase Return (Debit Note)'], ['exp/new', '💸', 'Expense'], ['prod/new', '🏭', 'Production Entry'], ...(gdMulti() && canV('stx') ? [['stx/new', '🔀', 'Stock Transfer']] : []), ['acv/rcpt', '📥', 'Receipt (accounts)'], ['acv/pmt', '📤', 'Payment (accounts)'], ['acv/contra', '🔁', 'Contra (cash / bank)'], ['acv/jv', '📓', 'Journal']];
   sheet('New Entry', `<div class="list">${opts.map(([h, i, l]) => `<div class="row" onclick="closeOv();go('${h}')"><div class="av">${i}</div><div class="m"><div class="t">${l}</div></div></div>`).join('')}</div>`);
 }
 
@@ -1372,17 +1377,17 @@ function exportLedger(id) {
 /* ================= More ================= */
 function vMore() {
   hdr('More', { right: searchBtn() });
-  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['godowns', '🏬', 'Godowns'], ['bill?f=quote', '📝', 'Quotations'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
+  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['godowns', '🏬', 'Godowns'], ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
   $('#main').innerHTML = `<div class="mgrid">${m.map(([h, i, l]) => `<button onclick="go('${h}')"><span class="i">${i}</span>${l}</button>`).join('')}</div>
   <div class="card"><h3>New Entry</h3><div class="btns"><button class="btn" onclick="go('new/sale')">+ Sales Invoice</button><button class="btn sec" onclick="go('new/purchase')">+ Purchase Bill</button><button class="btn ghost" onclick="go('new/quote')">+ Quotation</button></div></div>
   <div class="card"><div class="kv"><span>Business</span><b>${esc(co().name)}</b></div><div class="kv"><span>Tax mode</span><span id="moreTax">${TAXMODES.find(x => x[0] === taxMode())[1]}</span></div>${isGstCo() ? `<div class="kv"><span>GSTIN</span><span>${esc(co().gstin || '—')}</span></div>` : ''}<div class="kv"><span>Data</span><span>${S.items.length} items · ${S.parties.length} parties · ${S.vouchers.length} entries</span></div></div>`;
 }
 
 /* ================= Voucher (invoice / purchase / returns / notes / quote) form ================= */
-let F = null;
+let F = null, F_GD = null;
 const clone = o => JSON.parse(JSON.stringify(o));
 function savebar(html) { const old = $('#fab'); if (old) old.remove(); const sb = document.createElement('div'); sb.className = 'savebar'; sb.id = 'fab'; sb.innerHTML = html; document.body.appendChild(sb); return sb; }
-function defRate(it, type) { return (type === 'purchase' || type === 'pret') ? num(it.purchaseRate) : num(it.saleRate); }
+function defRate(it, type) { return (type === 'purchase' || type === 'pret' || type === 'po') ? num(it.purchaseRate) : num(it.saleRate); }
 const NOTE_T = ['sret', 'pret', 'cn', 'dn'];
 const WALK_T = ['sale', 'quote', 'sret', 'cn', 'dn'];
 
@@ -1398,6 +1403,8 @@ function vVoucherForm(type, existing, q) {
       v = { ...base(), partyId: src.partyId, walkName: src.walkName || '', lines: clone(src.lines), notes: type === 'sale' ? (src.notes || '') : '', incl: !!src.incl, pos: src.pos || '' };
       if (src.ship) v.ship = clone(src.ship);
       if (src.type === 'quote') v.fromQuote = src.id;
+      v.lines.forEach(l => { delete l.orderId; delete l.oline; delete l.lid; }); // a copy never counts against an order
+      if (isOrd(type)) { v.due = ''; v.notes = src.notes || ''; }
       if (NOTE_T.includes(type)) {
         v.refId = src.id; v.ref = src.type === 'purchase' ? (src.billNo || src.no) : src.no; v.refDate = src.date;
         v.taxMode = src.taxMode || 'regular'; v.expLut = !!src.expLut; v.nonGst = !!src.nonGst; v.ngKind = src.ngKind;
@@ -1405,6 +1412,12 @@ function vVoucherForm(type, existing, q) {
       }
       if (type === src.type) { v.nonGst = !!src.nonGst; v.ngKind = src.ngKind; v.rcm = !!src.rcm; v.itc = src.itc; }
       v.no = nextNo(type, v.date, type === 'sale' && v.nonGst);
+    } else if (q.order && vch(q.order) && isOrd(vch(q.order).type) && VT[vch(q.order).type].ord === type) {
+      const o = vch(q.order), I = ordInfo(o), gd0 = gdMulti() ? (gdList().some(g => g.id === F_GD) ? F_GD : gdList()[0].id) : null;
+      v = { ...base(), partyId: o.partyId, incl: !!o.incl, pos: o.pos || '' };
+      if (o.ship && type === 'sale') v.ship = clone(o.ship);
+      v.lines = I.lines.filter(x => x.pend > 1e-9).map(x => { const l = clone(x.l); ['taxable', 'tax', 'cessAmt', 'amount', 'c', 's', 'i', 'lid'].forEach(k => delete l[k]); l.qty = x.pend; l.orderId = o.id; l.oline = x.l.lid; if (gd0 && !l.svc) l.godown = gd0; return l; });
+      v.no = nextNo(type, v.date);
     } else { v = base(); v.no = nextNo(type, v.date); }
     F = { route, v, isNew: !existing, autoNo: !existing, open: {} };
   }
@@ -1437,7 +1450,7 @@ function drawVForm() {
   const ngH = v.type === 'sale' && taxMode() === 'regular' ? `<div class="card">${fCk(v, '<b>Non-GST bill</b> — no tax, separate number series', 'nonGst', { id: 'vf_nongst', r: 1 })}
     ${v.nonGst ? fSel(v, 'Non-GST bill type', 'ngKind', [['exempt', 'Exempt / Nil-rated supply (Bill of Supply, shown in returns as exempt)'], ['est', 'Estimate / Non-GST (not reported in GST returns)']], { id: 'vf_ngkind' }) : ''}</div>` : '';
   let extra = '';
-  if (out && v.type !== 'quote' && regV && !v.nonGst) {
+  if (out && !NOPOST(v.type) && regV && !v.nonGst) {
     const posOpts = [['', 'Auto (party state)'], ...STATES.map(([c, n]) => [c, `${c} - ${n}`])];
     extra += det('gst', `GST Details <span class="mu" style="font-weight:400;font-size:12.5px">POS ${esc(v.posC || '')}${v.rcm ? ' · RCM' : ''}${v.incl ? ' · Incl.' : ''}</span>`,
       `${fSel(v, 'Place of Supply', 'pos', posOpts, { id: 'vf_pos', r: 1 })}
@@ -1461,12 +1474,14 @@ function drawVForm() {
     extra += `<div class="card"><h3>GST (Purchase)</h3>${taxMode() === 'regular' ? fCk(v, 'ITC eligible (input tax credit can be claimed)', 'itc', { id: 'vf_itc', def: 1 }) : '<div class="mu" style="font-size:12.5px">Composition scheme — input tax credit is not available.</div>'}
       ${fCk(v, 'Reverse charge (RCM) — we pay the GST, not the supplier', 'rcm', { id: 'vf_rcm' })}</div>`;
   }
-  if (v.type !== 'quote') {
+  if (!NOPOST(v.type)) {
     extra += det('tds', 'TDS / TCS <span class="mu" style="font-weight:400;font-size:12.5px">(optional)</span>',
       `<div class="f2">${v.type === 'sale' || v.type === 'dn' ? fIn(v, 'TCS %', 'tcsRate', { t: 'n', im: 'decimal', id: 'vf_tcs' }) : ''}${fIn(v, v.type === 'purchase' ? 'TDS deducted by us (₹)' : 'TDS deducted by party (₹)', 'tds', { t: 'n', im: 'decimal', id: 'vf_tds' })}</div>${v.type === 'purchase' ? fSel(v, 'TDS section', 'tdsSec', [['', `Auto (${tdsSecOf(v)})`], ...TDS_SECS.slice(1)], { id: 'vf_tdsSec' }) : ''}`);
   }
   $('#main').innerHTML = `<div class="card">
-    <div class="f2"><div class="f"><label>${v.type === 'quote' ? 'Quotation No' : v.type === 'purchase' ? 'Entry No' : 'Number'}</label><input id="vf_no" value="${esc(v.no)}"></div><div class="f"><label>Date</label><input type="date" id="vf_date" value="${v.date}"></div></div>
+    <div class="f2"><div class="f"><label>${v.type === 'quote' ? 'Quotation No' : isOrd(v.type) ? 'Order No' : v.type === 'purchase' ? 'Entry No' : 'Number'}</label><input id="vf_no" value="${esc(v.no)}"></div><div class="f"><label>${isOrd(v.type) ? 'Order Date' : 'Date'}</label><input type="date" id="vf_date" value="${v.date}"></div></div>
+    ${isOrd(v.type) ? `<div class="f"><label>Expected delivery date</label><input type="date" id="vf_due" value="${esc(v.due || '')}"></div>` : ''}
+    ${!isOrd(v.type) && v.lines.some(l => l.orderId) ? `<div class="mu" id="vf_ordFrom" style="font-size:12.5px;margin-bottom:8px">Against order ${[...new Set(v.lines.filter(l => l.orderId).map(l => (vch(l.orderId) || {}).no || ''))].map(esc).join(', ')} — pending qty filled in; change as needed.</div>` : ''}
     ${v.type === 'purchase' ? `<div class="f"><label>Supplier Bill No</label><input id="vf_billNo" value="${esc(v.billNo || '')}"></div>` : ''}
     <button class="pickbtn" id="vf_party">${pb}</button>
     ${p && walkOK ? '<button class="btn ghost sm" style="margin-top:8px" id="vf_walkbtn">Make it a Walk-in / Cash bill</button>' : ''}
@@ -1480,13 +1495,13 @@ function drawVForm() {
   ${payLbl ? `<div class="card"><h3>${payLbl}</h3>${isWalk ? '<p class="mu" style="margin:0 0 8px;font-size:13px">Walk-in bill: full amount is treated as paid.</p>' : `<div style="display:flex;gap:8px;margin-bottom:10px"><input class="inp" id="vf_paid" inputmode="decimal" placeholder="0.00" value="${num(v.paid) || ''}"><button class="btn ghost sm" style="min-height:46px" id="vf_full">Full</button></div>`}
     <div class="seg" id="vf_mode">${MODES.map(m => `<button type="button" data-v="${m}" class="${(v.mode || 'Cash') === m ? 'on' : ''}" onclick="segPick(this)">${m}</button>`).join('')}</div></div>` : ''}
   ${extra}
-  <div class="card"><div class="f" style="margin:0"><label>Notes / Remarks</label><textarea id="vf_notes" placeholder="Delivery, terms...">${esc(v.notes || '')}</textarea></div>
+  <div class="card"><div class="f" style="margin:0"><label>${isOrd(v.type) ? 'Narration' : 'Notes / Remarks'}</label><textarea id="vf_notes" placeholder="Delivery, terms...">${esc(v.notes || '')}</textarea></div>
   <label class="ck" style="margin-top:10px"><input type="checkbox" id="vf_noround" ${v.noRound ? 'checked' : ''}> <span>Do not round off</span></label></div>`;
   savebar(`<div class="tot">Total<b id="vf_total">${inr(v.total)}</b></div><button class="btn" id="vf_save">Save</button>`);
   updTotals();
   // bindings
   const bind = (id, k, fn = x => x) => { const el = $('#' + id); if (el) el.oninput = () => { v[k] = fn(el.value); }; };
-  bind('vf_billNo', 'billNo'); bind('vf_ref', 'ref'); bind('vf_refDate', 'refDate'); bind('vf_notes', 'notes'); bind('vf_walkName', 'walkName');
+  bind('vf_billNo', 'billNo'); bind('vf_ref', 'ref'); bind('vf_refDate', 'refDate'); bind('vf_notes', 'notes'); bind('vf_walkName', 'walkName'); bind('vf_due', 'due');
   $('#vf_no').oninput = e => { v.no = e.target.value.trim(); F.autoNo = false; };
   $('#vf_date').oninput = e => { v.date = e.target.value; if (F.autoNo && v.date && GST_DOC.has(v.type)) { v.no = nextNo(v.type, v.date, v.type === 'sale' && v.nonGst); $('#vf_no').value = v.no; } };
   const pd = $('#vf_paid'); if (pd) pd.oninput = () => { v.paid = num(pd.value); updTotals(); };
@@ -1515,6 +1530,7 @@ function lineTag(l) { const v = F.v; if (!showTax(v)) return v.nonGst ? 'Non-GST
 function lineHTML(l, i) {
   const tg = lineTag(l);
   return `<div class="line" data-i="${i}"><div class="hd"><b>${esc(l.name)}${l.hsn ? `<span class="mu" style="font-weight:400;font-size:11.5px"> · ${l.svc ? 'SAC' : 'HSN'} ${esc(l.hsn)}</span>` : ''}</b>${tg ? `<span class="tag x">${tg}</span>` : ''}<button class="x" aria-label="Remove" data-rm="${i}">×</button></div>
+  ${l.orderId && vch(l.orderId) ? `<div class="mu ordl" style="font-size:11.5px;margin:-2px 0 4px">Against ${esc(vch(l.orderId).no)}</div>` : ''}
   <div class="f3"><div><div class="lb">Qty (${esc(l.unit)})</div><input data-k="qty" inputmode="decimal" value="${l.qty}"></div><div><div class="lb">Rate ₹</div><input data-k="rate" inputmode="decimal" value="${l.rate}"></div><div><div class="lb">Disc %</div><input data-k="disc" inputmode="decimal" value="${num(l.disc) || ''}" placeholder="0"></div></div>
   ${gdLine(l) ? `<div class="gdl" style="margin-top:6px"><div class="lb">Godown</div><select data-gd="1">${gdList().map(g => `<option value="${esc(g.id)}" ${g.id === (l.godown || 'main') ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>` : ''}
   ${batchLineHTML(l, i)}
@@ -1544,7 +1560,7 @@ function bindLine(el) {
   const i = +el.dataset.i; const l = F.v.lines[i];
   $$('input[data-k]', el).forEach(inp => inp.oninput = () => { l[inp.dataset.k] = inp.value === '' ? 0 : num(inp.value); calcVoucher(F.v); $('.lt', el).textContent = lineFt(l); $('.la', el).textContent = inr(l.amount); updTotals(); });
   $('[data-rm]', el).onclick = () => { F.v.lines.splice(i, 1); drawVForm(); };
-  const gs = $('select[data-gd]', el); if (gs) gs.onchange = () => { l.godown = gs.value; F.gd = gs.value; if (bLineKind(l) === 'out') { const av = vfAvail(l), u = vfUsed(l, i), o = av.find(x => x.batch === (l.batch || '')); if (!o || o.qty - (u.get(o.batch) || 0) <= 1e-9) l.batch = fefoPick(av, u, vfPDate()); drawVForm(); } };
+  const gs = $('select[data-gd]', el); if (gs) gs.onchange = () => { l.godown = gs.value; F.gd = gs.value; F_GD = gs.value; if (bLineKind(l) === 'out') { const av = vfAvail(l), u = vfUsed(l, i), o = av.find(x => x.batch === (l.batch || '')); if (!o || o.qty - (u.get(o.batch) || 0) <= 1e-9) l.batch = fefoPick(av, u, vfPDate()); drawVForm(); } };
   $$('input[data-bk]', el).forEach(inp => inp.oninput = () => { l[inp.dataset.bk] = inp.value; });
   const bi = $('input[data-bk="batch"]', el); if (bi) bi.onchange = () => { l.batch = bi.value.trim(); const mt = (batchMeta().get(l.itemId) || new Map()).get(l.batch); if (mt) { const mf = $('input[data-bk="mfg"]', el), ex = $('input[data-bk="exp"]', el); if (!l.mfg && mt.mfg) { l.mfg = mt.mfg; mf.value = mt.mfg; } if (!l.exp && mt.exp) { l.exp = mt.exp; ex.value = mt.exp; } } };
   const bs = $('select[data-bt]', el); if (bs) bs.onchange = () => { l.batch = bs.value; drawVForm(); };
@@ -1578,7 +1594,7 @@ function updTotals() {
   ${v.tcs ? `<div><span>TCS @ ${num(v.tcsRate)}%</span><span>${inr(v.tcs)}</span></div>` : ''}
   <div><span>Round Off</span><span>${v.roundOff >= 0 ? '+' : ''}${NF.format(v.roundOff)}</span></div><div class="big"><span>Total</span><span>${inr(v.total)}</span></div>
   ${num(v.tds) ? `<div><span class="mu">TDS deducted</span><span>-${inr(v.tds)}</span></div>` : ''}
-  ${v.type !== 'quote' && v.lines.length ? `<div><span class="mu">Balance Due</span><span class="${due > 0 ? 'rd' : 'gr'}">${inr(due)}</span></div>` : ''}
+  ${!NOPOST(v.type) && v.lines.length ? `<div><span class="mu">Balance Due</span><span class="${due > 0 ? 'rd' : 'gr'}">${inr(due)}</span></div>` : ''}
   ${notes.map(n => `<div class="mu" style="font-size:12px">${n}</div>`).join('')}
   ${ewbNeed(v) ? `<div class="warnbox" id="vf_ewb">🚚 E-way bill required: consignment value ${inr(ewbVal(v))} is above ₹50,000. Fill the Transport details.</div>` : ''}`;
   const tt = $('#vf_total'); if (tt) tt.textContent = inr(v.total);
@@ -1634,7 +1650,8 @@ async function saveVoucher() {
   if (!v.nonGst) delete v.ngKind;
   calcVoucher(v);
   if (!v.partyId && ['sale', 'sret', 'cn', 'dn'].includes(v.type)) v.paid = v.total;
-  if (v.type === 'quote') v.paid = 0;
+  if (NOPOST(v.type)) v.paid = 0;
+  if (isOrd(v.type)) { if (v.due && v.due < v.date) return toast('Expected delivery date is before the order date'); v.lines.forEach(l => { if (!l.lid) l.lid = uid(); }); ['tds', 'tcsRate', 'rcm', 'tr', 'ewbNo'].forEach(k => delete v[k]); }
   v.paid = Math.max(0, Math.min(num(v.paid), v.total)); if (!v.mode) v.mode = 'Cash';
   let expOv = '';
   if (v.type === 'sale') { const ex = expiredLines(v); if (ex.length) {
@@ -1650,6 +1667,85 @@ async function saveVoucher() {
   toast(v.appr === 'pending' ? `${t.hi} ${v.no} saved — waiting for approval` : `${t.hi} ${v.no} saved ✓`); F = null; replaceTo('v/' + v.id); cmpCashNotice(v);
 }
 
+
+/* ================= Sales / Purchase Orders (D2a) =================
+   Orders carry no postings and no stock (VT stock 0, party 0, postings() []). Status comes from the bills made from them:
+   each bill line keeps orderId + oline (the order line id), pending = ordered - billed (pending-approval bills count; rejected do not). */
+const ORD_TAG = { Open: 'w', 'Partly done': '', Done: 'g', Cancelled: 'r' };
+function ordInfo(o) {
+  const bt = VT[o.type].ord, got = new Map(), bills = new Set();
+  const ol = o.lines || [];
+  for (const v of [...S.vouchers, ...S.pend]) {
+    if (v.type !== bt || v.appr === 'rejected') continue;
+    for (const l of v.lines || []) {
+      if (l.orderId !== o.id) continue; bills.add(v.id);
+      const m = ol.find(x => x.lid && x.lid === l.oline) || ol.find(x => x.itemId === l.itemId);
+      if (m) { const k = m.lid || m.itemId; got.set(k, (got.get(k) || 0) + num(l.qty)); }
+    }
+  }
+  const lines = ol.map(l => { const billed = r2(got.get(l.lid || l.itemId) || 0), ord = num(l.qty), pend = r2(Math.max(0, ord - billed)), pu = ord ? num(l.taxable) / ord : 0; return { l, ord, billed, pend, pendVal: r2(pend * pu) }; });
+  const sum = k => r2(lines.reduce((s, x) => s + x[k], 0));
+  const I = { lines, ordered: sum('ord'), billed: sum('billed'), pend: sum('pend'), pendVal: sum('pendVal'), bills: [...bills] };
+  I.status = o.ostat === 'cancelled' ? 'Cancelled' : o.ostat === 'closed' ? 'Done' : !lines.some(x => x.billed > 1e-9) ? 'Open' : lines.every(x => x.pend <= 1e-9) ? 'Done' : 'Partly done';
+  I.live = I.status === 'Open' || I.status === 'Partly done';
+  if (!I.live) { I.lines.forEach(x => { x.pend = 0; x.pendVal = 0; }); I.pend = 0; I.pendVal = 0; }
+  return I;
+}
+const ordStatus = o => ordInfo(o).status;
+function ordViewCard(o) {
+  const I = ordInfo(o), bt = VT[o.type].ord, late = I.live && o.due && o.due < today();
+  const bills = I.bills.map(id => vch(id)).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date));
+  return `<div class="card" id="ordCard"><div class="kv"><span>Status</span><span><span class="tag ${ORD_TAG[I.status]}" id="ordStatus">${I.status}</span>${o.ostat === 'closed' ? ' <span class="mu" style="font-size:12px">(closed by hand)</span>' : ''}${late ? ' <span class="tag r" id="ordLate">Overdue</span>' : ''}</span></div>
+    ${o.due ? `<div class="kv"><span>Expected delivery</span><span id="ordDue">${fd(o.due)}</span></div>` : ''}
+    <div class="kv"><span>Pending value (before GST)</span><b id="ordPendVal">${inr(I.pendVal)}</b></div>
+    <div class="tblw" style="margin-top:8px"><table class="t" id="ordLines"><thead><tr><th style="text-align:left">Item</th><th class="n">Ordered</th><th class="n">${bt === 'sale' ? 'Billed' : 'Received'}</th><th class="n">Pending</th></tr></thead><tbody>${I.lines.map(x => `<tr><td>${esc(x.l.name)}</td><td class="n">${qf(x.ord)}</td><td class="n">${qf(x.billed)}</td><td class="n"><b>${qf(x.pend)}</b> ${esc(x.l.unit || '')}</td></tr>`).join('')}</tbody></table></div>
+    ${bills.length ? `<div class="mu" style="font-size:12.5px;margin-top:8px" id="ordBills">Bills: ${bills.map(b => `<a href="#/v/${b.id}">${esc(b.no)}</a> (${fd(b.date)})`).join(', ')}</div>` : ''}
+    <div class="btns" style="margin-top:10px">${I.live && canV(bt) ? `<button class="btn ok" id="ordConv" onclick="go('new/${bt}?order=${o.id}')">⚡ Convert to ${bt === 'sale' ? 'Sales Invoice' : 'Purchase Bill'}</button>` : ''}
+    ${canV(o.type) ? (I.live ? `<button class="btn ghost sm" id="ordClose" onclick="ordSetStat('${o.id}','closed')">✔ Close (mark done)</button><button class="btn dan sm" id="ordCancel" onclick="ordSetStat('${o.id}','cancelled')">✖ Cancel order</button>` : (o.ostat ? `<button class="btn ghost sm" id="ordReopen" onclick="ordSetStat('${o.id}','')">↺ Reopen</button>` : '')) : ''}</div></div>`;
+}
+async function ordSetStat(id, st) {
+  const o = vch(id); if (!o || !canV(o.type)) return denyToast();
+  const I = ordInfo(o);
+  const msg = st === 'cancelled' ? `Cancel ${esc(o.no)}? Pending qty ${qf(I.pend)} will no longer show as pending.` : st === 'closed' ? `Close ${esc(o.no)} as done? Pending qty ${qf(I.pend)} will be dropped.` : `Reopen ${esc(o.no)}?`;
+  if (!(await ask(msg, { ok: st === 'cancelled' ? 'Cancel order' : st === 'closed' ? 'Close order' : 'Reopen', cancel: 'Back', danger: st === 'cancelled' }))) return;
+  const n = clone(o); if (st) { n.ostat = st; n.ostatAt = Date.now(); } else { delete n.ostat; delete n.ostatAt; }
+  await saveRec('vouchers', n);
+  await audLog(st === 'cancelled' ? 'Cancel order' : st === 'closed' ? 'Close order' : 'Reopen order', 'vouchers', n, st ? `Status ${I.status} → ${st === 'cancelled' ? 'Cancelled' : 'Done (closed)'}; pending qty ${qf(I.pend)}, value ${inr(I.pendVal)}` : `Status ${I.status} → ${ordStatus(n)}`);
+  toast(st === 'cancelled' ? `${o.no} cancelled` : st === 'closed' ? `${o.no} closed` : `${o.no} reopened`); vView(id); applyRole();
+}
+// per item: qty still to deliver (open sales orders) and to receive (open purchase orders)
+function ordPendItems(withPo) {
+  const m = new Map();
+  for (const o of S.vouchers) { if (!isOrd(o.type) || (o.type === 'po' && !withPo)) continue; const I = ordInfo(o); if (!I.live) continue;
+    I.lines.forEach(x => { if (x.pend <= 1e-9) return; const k = x.l.itemId; const r = m.get(k) || { itemId: k, name: (item(k) || {}).name || x.l.name, unit: x.l.unit || '', del: 0, delV: 0, rec: 0, recV: 0, n: new Set() };
+      if (o.type === 'so') { r.del = r2(r.del + x.pend); r.delV = r2(r.delV + x.pendVal); } else { r.rec = r2(r.rec + x.pend); r.recV = r2(r.recV + x.pendVal); } r.n.add(o.no); m.set(k, r); }); }
+  return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+let ORDT = 'so', ORDS = 'open';
+function vOrders(q) {
+  const seePo = canSeeV({ type: 'po' });
+  if (q.t) ORDT = q.t; if (q.s) ORDS = q.s; if (ORDT === 'po' && !seePo) ORDT = 'so';
+  hdr('Orders', { back: true });
+  const tabs = [['so', 'Sales Orders'], ...(seePo ? [['po', 'Purchase Orders']] : []), ['items', 'Pending by item']];
+  let h = `<div class="chips" id="ordTabs">${tabs.map(([k, l]) => `<button class="chip ${k === ORDT ? 'on' : ''}" data-ot="${k}" onclick="go('orders?t=${k}')">${l}</button>`).join('')}</div>`;
+  if (ORDT === 'items') {
+    const C = compute(), rows = ordPendItems(seePo);
+    h += `<p class="mu" style="margin:0 4px 10px;font-size:13px">Qty still pending on open and partly done orders. Value is before GST.</p>
+    <div class="card" style="overflow-x:auto"><table class="t" id="ordItems" style="width:100%;font-size:13px"><thead><tr><th style="text-align:left">Item</th><th class="n">To deliver</th>${seePo ? '<th class="n">To receive</th>' : ''}<th class="n">In stock</th>${seePo ? '<th class="n">Short</th>' : ''}</tr></thead><tbody>${rows.length ? rows.map(r => { const st = C.stock.get(r.itemId) || 0, sh = r2(Math.max(0, r.del - st - r.rec)); return `<tr data-item="${esc(r.name)}"><td>${esc(r.name)}<div class="mu" style="font-size:11px">${esc([...r.n].join(', '))}</div></td><td class="n">${qf(r.del)}</td>${seePo ? `<td class="n">${qf(r.rec)}</td>` : ''}<td class="n">${qf(st)}</td>${seePo ? `<td class="n ${sh > 0 ? 'rd' : ''}">${qf(sh)}</td>` : ''}</tr>`; }).join('') : `<tr><td colspan="5" class="mu">No pending orders</td></tr>`}</tbody></table></div>
+    ${rows.length ? '<button class="btn sec sm" id="ordCsv">⬇ CSV</button>' : ''}`;
+    $('#main').innerHTML = h;
+    const cb = $('#ordCsv'); if (cb) cb.onclick = () => { download('Pending_orders_by_item.csv', toCSV([['Item', 'Unit', 'To deliver', 'Value to deliver', ...(seePo ? ['To receive', 'Value to receive'] : []), 'In stock', 'Orders'], ...rows.map(r => [r.name, r.unit, r.del, r.delV, ...(seePo ? [r.rec, r.recV] : []), r2(C.stock.get(r.itemId) || 0), [...r.n].join(' ')])]), 'text/csv'); toast('CSV downloaded'); };
+    return;
+  }
+  const all = S.vouchers.filter(v => v.type === ORDT).sort(vSort), list = ORDS === 'open' ? all.filter(o => ordInfo(o).live) : all;
+  const pv = r2(list.reduce((s, o) => s + ordInfo(o).pendVal, 0)), pq = r2(list.reduce((s, o) => s + ordInfo(o).pend, 0));
+  h += `<div class="chips" id="ordFilt">${[['open', 'Open'], ['all', 'All']].map(([k, l]) => `<button class="chip ${k === ORDS ? 'on' : ''}" data-os="${k}" onclick="go('orders?t=${ORDT}&s=${k}')">${l}</button>`).join('')}</div>
+  <div class="mu" style="margin:0 4px 8px;font-size:13px" id="ordSum">${list.length} order${list.length === 1 ? '' : 's'} · Pending qty ${qf(pq)} · Pending value ${inr(pv)} (before GST)</div>
+  <div class="list" id="ordList">${list.length ? list.map(o => { const I = ordInfo(o), late = I.live && o.due && o.due < today(); return `<div class="row" data-oid="${o.id}" onclick="go('v/${o.id}')"><div class="av" style="font-size:11px">${esc((o.no || '').slice(0, 4))}</div><div class="m"><div class="t">${esc(vParty(o))} <span class="tag x">${esc(o.no)}</span></div><div class="s">${fd(o.date)}${o.due ? ' · Delivery ' + fd(o.due) : ''}${I.live ? ` · Pending ${qf(I.pend)} qty` : ''}</div></div><div class="rt"><div class="a">${inr(I.live ? I.pendVal : o.total)}</div><span class="tag ${ORD_TAG[I.status]} ost">${I.status}</span>${late ? '<span class="tag r">Overdue</span>' : ''}</div></div>`; }).join('') : emptyBox('📑', ORDS === 'open' ? 'No open orders' : 'No orders yet', '', canV(ORDT) ? `<button class="btn" onclick="go('new/${ORDT}')">+ ${VT[ORDT].hi}</button>` : '')}</div>`;
+  $('#main').innerHTML = h;
+  if (canV(ORDT)) { fabBtn(() => go('new/' + ORDT)); $('#fab').style.bottom = 'calc(16px + env(safe-area-inset-bottom))'; }
+}
+
 /* ================= Voucher view / invoice ================= */
 const COPIES = [['o', 'Original for Recipient'], ['d', 'Duplicate for Transporter'], ['t', 'Triplicate for Supplier']];
 function docTitle(v) {
@@ -1663,19 +1759,20 @@ function docTitle(v) {
     return 'Tax Invoice';
   }
   if (m === 'nongst' && (v.type === 'sret' || v.type === 'cn')) return v.type === 'sret' ? 'Sales Return Note' : 'Credit Note';
-  return { purchase: 'Purchase Bill', sret: 'Credit Note (Sales Return)', pret: 'Debit Note (Purchase Return)', cn: 'Credit Note', dn: 'Debit Note', quote: 'Quotation / Estimate' }[v.type];
+  return { purchase: 'Purchase Bill', sret: 'Credit Note (Sales Return)', pret: 'Debit Note (Purchase Return)', cn: 'Credit Note', dn: 'Debit Note', quote: 'Quotation / Estimate', so: 'Sales Order', po: 'Purchase Order' }[v.type];
 }
 function partyBox(lbl, name, addr, gstin, st, extra) {
   return `<div><b>${lbl}:</b><br><b style="font-size:13px">${esc(name)}</b><br>${addr ? `<div style="white-space:pre-line">${esc(addr)}</div>` : ''}${gstin ? 'GSTIN: <b>' + esc(gstin) + '</b><br>' : ''}${st ? 'State: ' + esc(stateName(st)) + '<br>' : ''}${extra || ''}</div>`;
 }
 function invoiceHTML(v, copy) {
   const c = co(), p = v.partyId && party(v.partyId), title = docTitle(v), st = showTax(v), m = vMode(v), out = SALES_SIDE(v.type);
-  const toLbl = v.type === 'purchase' || v.type === 'pret' ? 'Supplier' : 'Bill To';
+  const toLbl = v.type === 'purchase' || v.type === 'pret' || v.type === 'po' ? 'Supplier' : v.type === 'so' ? 'Customer' : 'Bill To';
   const anyCess = v.lines.some(l => num(l.cessAmt));
   const tr = v.tr || {}, sh = v.ship || {};
   const meta = [['No', `<b>${esc(v.no)}</b>`], ['Date', `<b>${fd(v.date)}</b>`]];
-  if (v.type !== 'quote' && st) meta.push(['Place of Supply', esc(stateName(v.posC || vPos(v)))]);
-  if (v.type !== 'quote' && isGstCo() && out && st) meta.push(['Reverse Charge', v.rcm ? 'Yes' : 'No']);
+  if (isOrd(v.type) && v.due) meta.push(['Expected delivery', `<b>${fd(v.due)}</b>`]);
+  if (!NOPOST(v.type) && st) meta.push(['Place of Supply', esc(stateName(v.posC || vPos(v)))]);
+  if (!NOPOST(v.type) && isGstCo() && out && st) meta.push(['Reverse Charge', v.rcm ? 'Yes' : 'No']);
   if (v.billNo) meta.push(['Supplier Bill', esc(v.billNo)]);
   if (v.ref) meta.push(['Against Invoice', esc(v.ref) + (v.refDate ? ' dt. ' + fd(v.refDate) : '')]);
   if (v.reason && NOTE_T.includes(v.type)) meta.push(['Reason', esc(v.reason)]);
@@ -1712,9 +1809,9 @@ function invoiceHTML(v, copy) {
   <table><thead><tr>${cols}</tr></thead><tbody>${rowsH}${totRow}</tbody></table>
   <div class="bt"><div><b>Amount in words:</b><br>${inWords(v.total)}${st && taxT && !v.rcm ? `<br><span class="mu">Tax amount: ${inWords(taxT)}</span>` : ''}<br><br>${brk}
   ${decl.length ? `<div class="decl">${decl.map(d => `<div>${d}</div>`).join('')}</div>` : ''}
-  ${c.bank && v.type !== 'purchase' ? `<br><b>Bank Details:</b><div style="white-space:pre-line">${esc(c.bank)}</div>` : ''}
+  ${c.bank && v.type !== 'purchase' && v.type !== 'po' ? `<br><b>Bank Details:</b><div style="white-space:pre-line">${esc(c.bank)}</div>` : ''}
   ${v.notes ? `<br><b>Notes:</b><div style="white-space:pre-line">${esc(v.notes)}</div>` : ''}
-  ${c.terms && (v.type === 'sale' || v.type === 'quote') ? `<br><b>Terms & Conditions:</b><div style="white-space:pre-line">${esc(c.terms)}</div>` : ''}</div>
+  ${c.terms && (v.type === 'sale' || v.type === 'quote' || v.type === 'so') ? `<br><b>Terms & Conditions:</b><div style="white-space:pre-line">${esc(c.terms)}</div>` : ''}</div>
   <div style="max-width:270px"><table><tbody><tr><td>${v.incl ? 'Sub Total (incl. GST)' : 'Sub Total'}</td><td class="n">${nfa(v.gross)}</td></tr>${v.discount ? `<tr><td>Discount</td><td class="n">-${nfa(v.discount)}</td></tr>` : ''}${st ? `<tr><td>Taxable Value</td><td class="n">${nfa(v.taxable)}</td></tr>${v.inter ? `<tr><td>IGST</td><td class="n">${nfa(v.igst)}</td></tr>` : `<tr><td>CGST</td><td class="n">${nfa(v.cgst)}</td></tr><tr><td>SGST</td><td class="n">${nfa(v.sgst)}</td></tr>`}${num(v.cess) ? `<tr><td>Cess</td><td class="n">${nfa(v.cess)}</td></tr>` : ''}${v.rcm ? `<tr><td colspan="2" class="mu">Tax ₹${nfa(taxT)} payable by recipient (RCM)</td></tr>` : ''}` : ''}${num(v.tcs) ? `<tr><td>TCS @ ${num(v.tcsRate)}%</td><td class="n">${nfa(v.tcs)}</td></tr>` : ''}<tr><td>Round Off</td><td class="n">${nfa(v.roundOff)}</td></tr><tr><th>Grand Total</th><th class="n" style="font-size:13px">₹${nfa(v.total)}</th></tr>${v.type !== 'quote' && (num(v.paid) || num(v.tds)) ? `${num(v.paid) ? `<tr><td>Paid (${esc(v.mode || 'Cash')})</td><td class="n">${nfa(v.paid)}</td></tr>` : ''}${num(v.tds) ? `<tr><td>TDS deducted</td><td class="n">${nfa(v.tds)}</td></tr>` : ''}<tr><td><b>Balance</b></td><td class="n"><b>₹${nfa(due)}</b></td></tr>` : ''}</tbody></table>
   <div class="sig">For <b>${esc(c.name)}</b><br><br><br><br>${c.signatory ? esc(c.signatory) + '<br>' : ''}Authorised Signatory</div></div></div>
   <div style="text-align:center;font-size:10px;color:#888;margin-top:12px">This is a computer generated ${esc(title.toLowerCase())}. · ${APP}</div></div>`;
@@ -1730,12 +1827,13 @@ function vView(id) {
     const pp = v.partyId && party(v.partyId);
     const einv = einvOn() && gstOut && (!!v.exp || !!(pp && gstinOk(pp.gstin)));
     const ewb = ewbNeed(v);
-    h += `<div class="card"><div class="kv"><span>Party</span><b>${esc(vParty(v))}</b></div><div class="kv"><span>Date</span><span>${fd(v.date)}</span></div><div class="kv"><span>Total</span><b id="viewTotal">${inr(v.total)}</b></div>${v.type !== 'quote' ? `<div class="kv"><span>Paid</span><span>${inr(v.paid)}</span></div>${num(v.tds) ? `<div class="kv"><span>TDS</span><span>${inr(v.tds)}</span></div>` : ''}<div class="kv"><span>Balance on this bill</span><b class="${due > 0 ? 'rd' : 'gr'}">${inr(due)}</b></div>` : ''}${v.converted ? `<div class="kv"><span>Converted to</span><a href="#/v/${v.converted}">${esc(v.convertedNo || 'Invoice')}</a></div>` : ''}${v.refId && vch(v.refId) ? `<div class="kv"><span>Against</span><a href="#/v/${v.refId}">${esc(v.ref || vch(v.refId).no)}</a></div>` : ''}
+    h += `<div class="card"><div class="kv"><span>Party</span><b>${esc(vParty(v))}</b></div><div class="kv"><span>Date</span><span>${fd(v.date)}</span></div><div class="kv"><span>Total</span><b id="viewTotal">${inr(v.total)}</b></div>${!NOPOST(v.type) ? `<div class="kv"><span>Paid</span><span>${inr(v.paid)}</span></div>${num(v.tds) ? `<div class="kv"><span>TDS</span><span>${inr(v.tds)}</span></div>` : ''}<div class="kv"><span>Balance on this bill</span><b class="${due > 0 ? 'rd' : 'gr'}">${inr(due)}</b></div>` : ''}${v.converted ? `<div class="kv"><span>Converted to</span><a href="#/v/${v.converted}">${esc(v.convertedNo || 'Invoice')}</a></div>` : ''}${v.refId && vch(v.refId) ? `<div class="kv"><span>Against</span><a href="#/v/${v.refId}">${esc(v.ref || vch(v.refId).no)}</a></div>` : ''}
     ${v.nonGst ? `<div class="kv"><span>Type</span><span class="tag w" id="ngTag">${v.ngKind === 'est' ? 'Estimate — Non-GST' : 'Non-GST bill (exempt)'}</span></div>` : ''}
     ${ewb ? `<div class="kv"><span>E-way Bill</span>${v.ewbNo ? `<b class="gr">${esc(v.ewbNo)}</b>` : '<span class="tag w" id="ewbFlag">Required (over ₹50,000)</span>'}</div>` : ''}
     ${einv ? `<div class="kv"><span>e-Invoice</span>${v.irn ? '<span class="tag g">IRN saved</span>' : '<span class="tag w" id="einvFlag">IRN pending</span>'}</div>` : ''}</div>
     ${v.type === 'quote' && !v.converted ? `<button class="btn ok full" style="margin-bottom:10px" id="convBtn" onclick="go('new/sale?from=${v.id}')">⚡ Convert to Invoice</button>` : ''}
-    <div class="f" style="margin-bottom:8px"><label>Print copy</label><select id="copySel"><option value="">Plain (no copy label)</option>${COPIES.map(([k, l]) => `<option value="${k}" ${v.type === 'sale' && k === 'o' ? 'selected' : ''}>${l}</option>`).join('')}<option value="all">All 3 copies</option></select></div>
+    ${isOrd(v.type) ? ordViewCard(v) : ''}${(v.type === 'sale' || v.type === 'purchase') && v.lines.some(l => l.orderId) ? `<div class="card" id="billOrd"><div class="kv"><span>Against order</span><span>${[...new Set(v.lines.filter(l => l.orderId).map(l => l.orderId))].map(id => vch(id) ? `<a href="#/v/${id}">${esc(vch(id).no)}</a>` : '<span class="mu">(deleted order)</span>').join(', ')}</span></div></div>` : ''}
+    <div class="f" style="margin-bottom:8px${isOrd(v.type) ? ';display:none' : ''}"><label>Print copy</label><select id="copySel"><option value="">Plain (no copy label)</option>${COPIES.map(([k, l]) => `<option value="${k}" ${v.type === 'sale' && k === 'o' ? 'selected' : ''}>${l}</option>`).join('')}<option value="all">All 3 copies</option></select></div>
     <div class="btns" style="margin-bottom:10px"><button class="btn" onclick="printV('${v.id}')">🖨 Print</button><button class="btn sec" onclick="printV('${v.id}',1)">📄 PDF</button><button class="btn ghost" onclick="shareV('${v.id}')">💬 WhatsApp</button></div>
     ${ewb || einv ? `<div class="btns" style="margin-bottom:10px">${ewb ? `<button class="btn sec sm" id="ewbJsonBtn" onclick="ewbJson('${v.id}')">⬇ E-way Bill JSON</button>` : ''}${einv ? `<button class="btn sec sm" id="einvJsonBtn" onclick="einvJson('${v.id}')">⬇ e-Invoice JSON</button><button class="btn ghost sm" id="irnBtn" onclick="irnSheet('${v.id}')">${v.irn ? 'Edit IRN' : 'Enter IRN / Ack'}</button>` : ''}</div>` : ''}
     <div class="btns" style="margin-bottom:12px">${['sale', 'dn'].includes(v.type) && v.partyId && due > 0 ? `<button class="btn ok sm" onclick="go('pay/payin?party=${v.partyId}&amt=${due}&ref=${encodeURIComponent(v.no)}')">Receive Payment</button>` : ''}${v.type === 'purchase' && due > 0 ? `<button class="btn dan sm" onclick="go('pay/payout?party=${v.partyId}&amt=${due}&ref=${encodeURIComponent(v.no)}')">Make Payment</button>` : ''}${v.type === 'sale' ? `<button class="btn ghost sm" onclick="go('new/sret?from=${v.id}')">↩ Return</button><button class="btn ghost sm" id="cnBtn" onclick="go('new/cn?from=${v.id}')">Credit Note</button><button class="btn ghost sm" id="dnBtn" onclick="go('new/dn?from=${v.id}')">Debit Note</button>` : ''}${v.type === 'purchase' ? `<button class="btn ghost sm" onclick="go('new/pret?from=${v.id}')">↪ Return</button>` : ''}<button class="btn ghost sm" onclick="go('new/${v.type}?from=${v.id}')">⧉ Copy</button><button class="btn ghost sm" onclick="go('edit/${v.id}')">✎ Edit</button><button class="btn dan sm" onclick="delV('${v.id}')">🗑 Delete</button></div>
@@ -1776,7 +1874,7 @@ function shareV(id) {
   if (t.lines) {
     const st = showTax(v);
     txt = `*${c.name}*\n${docTitle(v)}: *${v.no}*\nDate: ${fd(v.date)}\n${p ? 'Party: ' + p.name + '\n' : ''}\n` + v.lines.map((l, i) => `${i + 1}. ${l.name} - ${qf(l.qty)} ${l.unit} x ₹${nfa(l.rate)} = ${inr(l.amount)}`).join('\n') +
-      (st ? `\n\nTaxable: ${inr(v.taxable)}\nGST: ${inr(r2(num(v.cgst) + num(v.sgst) + num(v.igst) + num(v.cess)))}` : '\n') + `\n*Total: ${inr(v.total)}*` + (v.type !== 'quote' && num(v.paid) ? `\nPaid: ${inr(v.paid)}\nBalance: ${inr(v.total - num(v.paid) - num(v.tds))}` : '') + `\n\nThank you! 🙏\n${c.name}${c.phone ? '\n' + c.phone : ''}`;
+      (st ? `\n\nTaxable: ${inr(v.taxable)}\nGST: ${inr(r2(num(v.cgst) + num(v.sgst) + num(v.igst) + num(v.cess)))}` : '\n') + `\n*Total: ${inr(v.total)}*` + (isOrd(v.type) && v.due ? `\nExpected delivery: ${fd(v.due)}` : '') + (!NOPOST(v.type) && num(v.paid) ? `\nPaid: ${inr(v.paid)}\nBalance: ${inr(v.total - num(v.paid) - num(v.tds))}` : '') + `\n\nThank you! 🙏\n${c.name}${c.phone ? '\n' + c.phone : ''}`;
   } else {
     txt = v.type === 'payin' ? `Dear ${p ? p.name : 'Customer'},\n\nWe have received your payment of ${inr(v.amount)} (${v.mode}) on ${fd(v.date)}. Receipt No: ${v.no}.\n\nThank you!\n${c.name}` : `Dear ${p ? p.name : 'Supplier'},\n\nA payment of ${inr(v.amount)} (${v.mode}) has been sent on ${fd(v.date)}. Ref: ${v.no}${v.ref ? ' / ' + v.ref : ''}.\n\n${c.name}`;
   }
@@ -1784,10 +1882,11 @@ function shareV(id) {
 }
 async function delV(id) {
   const v = vch(id); if (!v) return; { const le = lockErr(v); if (le) return toast(le); }
+  if (isOrd(v.type) && ordInfo(v).bills.length) return toast(`${v.no} has bills made from it — cancel or close the order instead`);
   if (!(await ask(`Delete ${VT[v.type].hi} ${esc(v.no)}? Stock and party balances will be updated.`, { ok: 'Delete', danger: true }))) return;
   await delRec('vouchers', id);
   if (v.fromQuote) { const qv = vch(v.fromQuote); if (qv) { delete qv.converted; delete qv.convertedNo; await saveRec('vouchers', qv); } }
-  toast('Deleted'); replaceTo(v.type === 'exp' ? 'exp' : v.type === 'prod' ? 'prod' : v.type === 'stx' ? 'stx' : 'bill');
+  toast('Deleted'); replaceTo(v.type === 'exp' ? 'exp' : v.type === 'prod' ? 'prod' : v.type === 'stx' ? 'stx' : isOrd(v.type) ? 'orders?t=' + v.type : 'bill');
 }
 
 /* ================= E-way bill + e-Invoice JSON (for manual upload) ================= */
@@ -2306,7 +2405,7 @@ function accOpen(id) {
 }
 /* Pure: voucher -> balanced Dr/Cr lines [{a, dr, cr}] */
 function postings(v) {
-  const t = VT[v.type]; if (!t || v.type === 'quote' || v.type === 'prod' || v.type === 'stx') return [];
+  const t = VT[v.type]; if (!t || NOPOST(v.type) || v.type === 'prod' || v.type === 'stx') return [];
   const main = new Map(), extra = [];
   const add = (a, x) => { x = r2(x); if (a && x) main.set(a, r2((main.get(a) || 0) + x)); };
   const pair = (dr, cr, x) => { x = r2(x); if (!x) return; if (x < 0) { [dr, cr] = [cr, dr]; x = -x; } extra.push([dr, x], [cr, -x]); };
@@ -2904,7 +3003,7 @@ function buildReport(name) {
   if (name === 'roundoff') {
     R.title = 'Round Off Ledger';
     const sg = v => ({ sale: 1, dn: 1, pret: 1, purchase: -1, sret: -1, cn: -1 }[v.type] || 0);
-    const rows = vs.filter(v => v.lines && v.type !== 'quote' && num(v.roundOff)).map(v => [fd(v.date), VT[v.type].hi, v.no, vParty(v), r2(sg(v) * num(v.roundOff))]);
+    const rows = vs.filter(v => v.lines && !NOPOST(v.type) && num(v.roundOff)).map(v => [fd(v.date), VT[v.type].hi, v.no, vParty(v), r2(sg(v) * num(v.roundOff))]);
     R.sections.push({ csv: 1, cols: [C_('Date'), C_('Type'), C_('No'), C_('Party'), C_('Round Off (+ income / − expense)', 1)], rows, total: ['Net', `${rows.length} entries`, '', '', sumCol(rows, 4)] });
     R.cards = [['Net round off', inr(sumCol(rows, 4))]];
   }
@@ -3008,7 +3107,7 @@ function buildReport(name) {
   if (name === 'daybook') {
     R.title = 'Day Book';
     const flow = v => { const p = num(v.paid); if (v.entries) return v.type === 'contra' ? [0, 0] : [r2(v.entries.filter(e => isMoney(e.a)).reduce((s, e) => s + num(e.dr), 0)), r2(v.entries.filter(e => isMoney(e.a)).reduce((s, e) => s + num(e.cr), 0))]; switch (v.type) { case 'payin': return [num(v.amount), 0]; case 'payout': case 'exp': return [0, num(v.amount)]; case 'sale': case 'pret': case 'dn': return [p, 0]; case 'purchase': case 'sret': case 'cn': return [0, p]; default: return [0, 0]; } };
-    const rows = vs.filter(v => v.type !== 'quote').map(v => { const [i, o] = flow(v); return [fd(v.date), VT[v.type].hi, v.no, vParty(v), v.type === 'prod' ? '' : vAmount(v), v.mode || '', i, o]; });
+    const rows = vs.filter(v => !NOPOST(v.type)).map(v => { const [i, o] = flow(v); return [fd(v.date), VT[v.type].hi, v.no, vParty(v), v.type === 'prod' ? '' : vAmount(v), v.mode || '', i, o]; });
     R.sections.push({ cols: [C_('Date'), C_('Type'), C_('No'), C_('Party / Detail'), C_('Amount', 1), C_('Mode'), C_('Money In', 1), C_('Money Out', 1)], rows, total: ['Total', `${rows.length} entries`, '', '', '', '', sumCol(rows, 6), sumCol(rows, 7)] });
     R.cards = [['Money In', inr(sumCol(rows, 6))], ['Money Out', inr(sumCol(rows, 7))], ['Cash in Hand (today)', inr(compute().cash)]];
     const L = accList(); const jr = []; vs.forEach(v => postings(v).forEach(e => jr.push([fd(v.date), VT[v.type].hi, v.no, accById(e.a, L).name, e.dr, e.cr])));
@@ -3998,7 +4097,7 @@ function ntSheet(id) {
 const isPend = v => !!v && (v.appr === 'pending' || v.appr === 'rejected');
 const mcCfg = () => ({ on: false, amt: 50000, ...((S.settings && S.settings.mc) || {}) });
 const canAppr = () => ['owner', 'manager'].includes(ROLE());
-function mcNeeds(v) { const c = mcCfg(); return c.on && ROLE() === 'billing' && v.type !== 'quote' && vAmount(v) > num(c.amt); }
+function mcNeeds(v) { const c = mcCfg(); return c.on && ROLE() === 'billing' && !NOPOST(v.type) && vAmount(v) > num(c.amt); }
 function mcMark(v) {
   if (mcNeeds(v)) { v.appr = 'pending'; v.mkBy = audWho(); v.mkAt = Date.now(); delete v.apprBy; delete v.apprAt; delete v.rejWhy; }
   else if (ROLE() === 'billing' && isPend(v)) { delete v.appr; delete v.rejWhy; }
@@ -4490,8 +4589,8 @@ function ca2Bind() {
   const dpp = $('#dpPdf'); if (dpp) dpp.onclick = () => { const t = today(), mon = CA2_DPM || t.slice(0, 7), me = monthEnd(mon + '-01'), D = ca2DP(me < t ? me : t); download(`Stock_Statement_${mon}.pdf`, new Blob([ca2DpPdf(D)], { type: 'application/pdf' }), 'application/pdf'); toast('PDF downloaded'); };
 }
 
-function canV(type) { const r = ROLE(); if (r === 'owner' || r === 'manager') return true; if (r === 'billing') return type === 'sale' || type === 'quote'; return false; }
-function canSeeV(v) { return ROLE() !== 'billing' || !['purchase', 'pret', 'payout', 'exp', ...ACC_T].includes(v.type); }
+function canV(type) { const r = ROLE(); if (r === 'owner' || r === 'manager') return true; if (r === 'billing') return type === 'sale' || type === 'quote' || type === 'so'; return false; } // Purchase Order follows the purchase permission
+function canSeeV(v) { return ROLE() !== 'billing' || !['purchase', 'pret', 'po', 'payout', 'exp', ...ACC_T].includes(v.type); }
 /* ================= Fixed assets (E2): register, book depreciation (Companies Act), income-tax block depreciation ================= */
 /* Editable rule table — checked 12 Nov 2026 against the sources shown. Estimate — confirm with your CA.
    Income-tax: Income-tax Act 2025 sec 33 (old 1961 sec 32), rates in Appendix I to rule 25 of the Income-tax Rules 2026 (old rule 5).
