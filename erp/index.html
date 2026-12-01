@@ -604,6 +604,7 @@ const VT = {
   payin: { label: 'Payment Received', hi: 'Payment In', pre: () => 'RC-', party: -1, kind: 'cust', tag: 'g' },
   payout: { label: 'Payment Made', hi: 'Payment Out', pre: () => 'PY-', party: 1, kind: 'supp', tag: 'r' },
   prod: { label: 'Production Entry', hi: 'Production', pre: () => 'PR-', tag: 'x' },
+  stx: { label: 'Stock Transfer', hi: 'Stock Transfer', pre: () => 'ST-', tag: 'x' },
   exp: { label: 'Expense', hi: 'Expense', pre: () => 'EX-', tag: 'r' },
   rcpt: { label: 'Receipt', hi: 'Receipt', pre: () => 'RV-', tag: 'g', acc: 1 },
   pmt: { label: 'Payment', hi: 'Payment', pre: () => 'PV-', tag: 'r', acc: 1 },
@@ -680,11 +681,13 @@ function gdStock(date) { // Map itemId -> Map godownId -> qty, as on date (inclu
     if (date && v.date > date) continue; const t = VT[v.type]; if (!t) continue;
     if (t.lines && t.stock) for (const l of v.lines) add(l.itemId, l.godown, t.stock * num(l.qty));
     if (v.type === 'prod') { add(v.outItem, v.godown, num(v.outQty)); for (const l of v.lines || []) add(l.itemId, l.godown, -num(l.qty)); }
+    if (v.type === 'stx') for (const l of v.lines || []) { add(l.itemId, v.from, -num(l.qty)); add(l.itemId, v.to, num(l.qty)); } // transfer: total unchanged
   }
   return res;
 }
-function vAmount(v) { return num(v.lines ? v.total : v.type === 'prod' ? 0 : v.amount); }
-function vParty(v) { if (v.entries) return v.entries.map(e => accName(e.a)).slice(0, 2).join(' / '); const p = v.partyId && party(v.partyId); return p ? p.name : (v.type === 'exp' ? (v.category || 'Expense') : v.type === 'prod' ? ((item(v.outItem) || {}).name || '') : (v.lines ? (v.walkName || 'Walk-in / Cash') : '')); }
+function vAmount(v) { return v.type === 'stx' ? 0 : num(v.lines ? v.total : v.type === 'prod' ? 0 : v.amount); }
+function stxQty(v) { return (v.lines || []).reduce((s, l) => s + num(l.qty), 0); }
+function vParty(v) { if (v.entries) return v.entries.map(e => accName(e.a)).slice(0, 2).join(' / '); if (v.type === 'stx') return `${gdName(v.from)} → ${gdName(v.to)}`; const p = v.partyId && party(v.partyId); return p ? p.name : (v.type === 'exp' ? (v.category || 'Expense') : v.type === 'prod' ? ((item(v.outItem) || {}).name || '') : (v.lines ? (v.walkName || 'Walk-in / Cash') : '')); }
 
 /* Line + total calc (GST aware) */
 function vPos(v) { const p = v.partyId && party(v.partyId); if (!SALES_SIDE(v.type)) return (p && p.state) || co().state; return v.pos || (p && p.state) || co().state; }
@@ -859,7 +862,7 @@ function parseHash() {
   const q = {}; (qs || '').split('&').filter(Boolean).forEach(p => { const [k, v] = p.split('='); q[k] = decodeURIComponent(v || ''); });
   return { parts: path.split('/'), q };
 }
-const FORM_ROUTES = ['new', 'edit', 'pay', 'prod', 'exp', 'acv'];
+const FORM_ROUTES = ['new', 'edit', 'pay', 'prod', 'exp', 'acv', 'stx'];
 function render() {
   const { parts, q } = parseHash(); const a = parts[0];
   if (!FORM_ROUTES.includes(a) && q.ret !== '1') F = null;
@@ -884,11 +887,12 @@ function route() {
       case 'partyf': return vPartyForm(b, q);
       case 'p': return vLedger(b);
       case 'new': return vVoucherForm(b, null, q);
-      case 'edit': { const v = vch(b); if (!v) return go('bill'); if (v.entries) return vAcvForm(v.type, v); if (VT[v.type].lines) return vVoucherForm(v.type, v, q); if (v.type === 'payin' || v.type === 'payout') return vPayForm(v.type, v, q); if (v.type === 'exp') return vExpForm(v); if (v.type === 'prod') return vProdForm(v); return; }
+      case 'edit': { const v = vch(b); if (!v) return go('bill'); if (v.entries) return vAcvForm(v.type, v); if (VT[v.type].lines) return vVoucherForm(v.type, v, q); if (v.type === 'payin' || v.type === 'payout') return vPayForm(v.type, v, q); if (v.type === 'exp') return vExpForm(v); if (v.type === 'prod') return vProdForm(v); if (v.type === 'stx') return vStxForm(v); return; }
       case 'v': return vView(b);
       case 'pay': return vPayForm(b, null, q);
       case 'exp': return b === 'new' ? vExpForm(null) : vExpList();
       case 'prod': return b === 'new' ? vProdForm(null) : vProdList();
+      case 'stx': return b === 'new' ? vStxForm(null) : vStxList();
       case 'reports': return vReports();
       case 'r': if (b === 'compliance') return vCompliance(q); if (q.acc) LEDGER_ACC = q.acc; return vReport(b);
       case 'accounts': return vAccounts();
@@ -1010,7 +1014,7 @@ const vSort = (a, b) => (b.date || '').localeCompare(a.date || '') || (b.created
 function vRow(v) {
   const t = VT[v.type]; const amt = vAmount(v);
   let sub = `${fd(v.date)} · ${t.hi}`;
-  let right = v.type === 'prod' ? `<div class="a">${qf(v.outQty)} ${esc((item(v.outItem) || {}).unit || '')}</div>` : `<div class="a">${inr(amt)}</div>`;
+  let right = v.type === 'prod' ? `<div class="a">${qf(v.outQty)} ${esc((item(v.outItem) || {}).unit || '')}</div>` : v.type === 'stx' ? `<div class="a">${qf(stxQty(v))} qty</div>` : `<div class="a">${inr(amt)}</div>`;
   if (v.nonGst) right += '<span class="tag x">Non-GST</span>';
   if (v.type === 'sale' || v.type === 'purchase') { const due = r2(num(v.total) - num(v.paid) - num(v.tds)); right += due <= 0 ? '<span class="tag g">Paid</span>' : (num(v.paid) ? '<span class="tag w">Partial</span>' : (v.partyId ? '<span class="tag r">Unpaid</span>' : '')); }
   if (v.type === 'quote' && v.converted) right += '<span class="tag g">Converted</span>';
@@ -1054,7 +1058,7 @@ function vBills(q) {
   fabBtn(newMenu);
 }
 function newMenu() {
-  const opts = [['new/sale', '₹', 'Sales Invoice'], ['new/purchase', '🛒', 'Purchase Bill'], ['new/quote', '📝', 'Quotation / Estimate'], ['pay/payin', '⬇', 'Payment In (received)'], ['pay/payout', '⬆', 'Payment Out (paid)'], ['new/sret', '↩', 'Sales Return (Credit Note)'], ['new/cn', '➖', 'Credit Note (price / discount)'], ['new/dn', '➕', 'Debit Note (extra charge)'], ['new/pret', '↪', 'Purchase Return (Debit Note)'], ['exp/new', '💸', 'Expense'], ['prod/new', '🏭', 'Production Entry'], ['acv/rcpt', '📥', 'Receipt (accounts)'], ['acv/pmt', '📤', 'Payment (accounts)'], ['acv/contra', '🔁', 'Contra (cash / bank)'], ['acv/jv', '📓', 'Journal']];
+  const opts = [['new/sale', '₹', 'Sales Invoice'], ['new/purchase', '🛒', 'Purchase Bill'], ['new/quote', '📝', 'Quotation / Estimate'], ['pay/payin', '⬇', 'Payment In (received)'], ['pay/payout', '⬆', 'Payment Out (paid)'], ['new/sret', '↩', 'Sales Return (Credit Note)'], ['new/cn', '➖', 'Credit Note (price / discount)'], ['new/dn', '➕', 'Debit Note (extra charge)'], ['new/pret', '↪', 'Purchase Return (Debit Note)'], ['exp/new', '💸', 'Expense'], ['prod/new', '🏭', 'Production Entry'], ...(gdMulti() && canV('stx') ? [['stx/new', '🔀', 'Stock Transfer']] : []), ['acv/rcpt', '📥', 'Receipt (accounts)'], ['acv/pmt', '📤', 'Payment (accounts)'], ['acv/contra', '🔁', 'Contra (cash / bank)'], ['acv/jv', '📓', 'Journal']];
   sheet('New Entry', `<div class="list">${opts.map(([h, i, l]) => `<div class="row" onclick="closeOv();go('${h}')"><div class="av">${i}</div><div class="m"><div class="t">${l}</div></div></div>`).join('')}</div>`);
 }
 
@@ -1599,6 +1603,7 @@ function vView(id) {
     if (v.type === 'exp') { const sp = expSplit(v); rows.push(['Category', esc(v.category)], ['Amount', `<b>${inr(v.amount)}</b>`], ['Mode', esc(v.mode)]); if (v.vendor) rows.push(['Vendor', esc(v.vendor)]); if (v.vgstin) rows.push(['Vendor GSTIN', esc(v.vgstin)]); if (sp.gst) rows.push(['GST', inr(sp.gst)], ['GST credit claimable', inr(sp.itc)]); if (num(v.tds)) rows.push([`TDS deducted (${tdsSecOf(v)})`, inr(v.tds)], ['Paid to vendor', inr(r2(num(v.amount) - num(v.tds)))]); rows.push(['Business / Personal', sp.personal ? 'Personal (Drawings)' : sp.pct < 100 ? `${sp.pct}% business — ${inr(sp.biz)} expense, ${inr(sp.pers)} drawings` : 'Business']); if (v.km) rows.push(['Odometer / km', esc(v.km)]); if (v.photo) rows.push(['Bill photo', `<img id="vw_photo" src="${v.photo}" style="max-width:180px;border-radius:8px" onclick="openOv('<img src=&quot;'+this.src+'&quot; style=&quot;max-width:100%&quot;>',1)">`]); }
     if (v.entries) { v.entries.forEach(e => rows.push([esc(accName(e.a)), e.dr ? `Dr ${inr(e.dr)}` : `Cr ${inr(e.cr)}`])); if (v.narration) rows.push(['Narration', esc(v.narration)]); }
     if (v.type === 'prod') { const o = item(v.outItem); rows.push(['Produced', `<b>${esc(o ? o.name : '?')}</b> — ${qf(v.outQty)} ${esc(o ? o.unit : '')}`]); (v.lines || []).forEach(l => { const it = item(l.itemId); rows.push(['Used', `${esc(it ? it.name : '?')} — ${qf(l.qty)} ${esc(it ? it.unit : '')}`]); }); }
+    if (v.type === 'stx') { rows.push(['From godown', `<b id="stxFrom">${esc(gdName(v.from))}</b>`], ['To godown', `<b id="stxTo">${esc(gdName(v.to))}</b>`]); (v.lines || []).forEach(l => { const it = item(l.itemId); rows.push(['Item', `${esc(it ? it.name : l.name || '?')} — ${qf(l.qty)} ${esc(it ? it.unit : l.unit || '')}`]); }); if (v.narration) rows.push(['Narration', esc(v.narration)]); }
     rows.unshift(['Date', fd(v.date)], ['No', esc(v.no)]); if (v.note) rows.push(['Note', esc(v.note)]);
     h += `<div class="card">${rows.map(([k, x]) => `<div class="kv"><span>${k}</span><span style="text-align:right">${x}</span></div>`).join('')}</div>
     <div class="btns">${v.type === 'payin' || v.type === 'payout' ? `<button class="btn ghost" onclick="shareV('${v.id}')">💬 WhatsApp</button>` : ''}<button class="btn sec" onclick="go('edit/${v.id}')">✎ Edit</button><button class="btn dan" onclick="delV('${v.id}')">🗑 Delete</button></div>`;
@@ -1638,7 +1643,7 @@ async function delV(id) {
   if (!(await ask(`Delete ${VT[v.type].hi} ${esc(v.no)}? Stock and party balances will be updated.`, { ok: 'Delete', danger: true }))) return;
   await delRec('vouchers', id);
   if (v.fromQuote) { const qv = vch(v.fromQuote); if (qv) { delete qv.converted; delete qv.convertedNo; await saveRec('vouchers', qv); } }
-  toast('Deleted'); replaceTo(v.type === 'exp' ? 'exp' : v.type === 'prod' ? 'prod' : 'bill');
+  toast('Deleted'); replaceTo(v.type === 'exp' ? 'exp' : v.type === 'prod' ? 'prod' : v.type === 'stx' ? 'stx' : 'bill');
 }
 
 /* ================= E-way bill + e-Invoice JSON (for manual upload) ================= */
@@ -2059,6 +2064,54 @@ function vProdForm(existing) {
 }
 
 
+/* ================= Stock Transfer between godowns (no ledger postings; total stock unchanged) ================= */
+function vStxList() {
+  hdr('Stock Transfers', { back: true });
+  const list = S.vouchers.filter(v => v.type === 'stx').sort(vSort);
+  $('#main').innerHTML = `<p class="mu" style="margin:0 4px 12px;font-size:13px">Move stock from one godown to another. Total stock and accounts do not change.</p><div class="list">${list.length ? list.map(vRow).join('') : emptyBox('🔀', 'No stock transfers yet', '', canV('stx') && gdMulti() ? `<button class="btn" onclick="go('stx/new')">+ Stock Transfer</button>` : '')}</div>`;
+  if (canV('stx') && gdMulti()) { fabBtn(() => go('stx/new')); $('#fab').style.bottom = 'calc(16px + env(safe-area-inset-bottom))'; }
+}
+// qty available in a godown for each item, leaving out the saved copy of this transfer when editing
+function stxAvail(gid, oldV) {
+  const GS = gdStock(), m = new Map();
+  GS.forEach((g, iid) => m.set(iid, g.get(gid) || 0));
+  if (oldV && oldV.type === 'stx') (oldV.lines || []).forEach(l => { const q = num(l.qty); if ((oldV.from || 'main') === gid) m.set(l.itemId, (m.get(l.itemId) || 0) + q); if ((oldV.to || 'main') === gid) m.set(l.itemId, (m.get(l.itemId) || 0) - q); });
+  return m;
+}
+function vStxForm(existing) {
+  const route = location.hash;
+  if (!gdMulti() && !existing) { toast('Add a second godown first (More › Godowns)'); return replaceTo('godowns'); }
+  if (!F || F.route !== route) { const G = gdList(); F = { route, isNew: !existing, v: existing ? clone(existing) : { id: uid(), type: 'stx', no: nextNo('stx'), date: today(), from: G[0].id, to: (G[1] || G[0]).id, lines: [], narration: '' } }; }
+  const v = F.v, G = gdList(), old = F.isNew ? null : vch(v.id), av = stxAvail(v.from, old);
+  const gopt = sel => G.map(g => `<option value="${esc(g.id)}" ${g.id === sel ? 'selected' : ''}>${esc(g.name)}</option>`).join('');
+  hdr(existing ? 'Edit Stock Transfer' : 'Stock Transfer', { back: true });
+  $('#main').innerHTML = `<div class="card"><div class="f2"><div class="f"><label>No</label><input id="st_no" value="${esc(v.no)}"></div><div class="f"><label>Date</label><input type="date" id="st_date" value="${v.date}"></div></div>
+  <div class="f2"><div class="f"><label>From godown *</label><select id="st_from">${gopt(v.from)}</select></div><div class="f"><label>To godown *</label><select id="st_to">${gopt(v.to)}</select></div></div></div>
+  <div class="sect">Items to move (${v.lines.length})</div>
+  <div id="st_lines">${v.lines.map((l, i) => { const it = item(l.itemId); return `<div class="line" data-i="${i}"><div class="hd"><b>${esc(it ? it.name : l.name || '?')}</b><span class="tag x">In ${esc(gdName(v.from))}: ${qf(av.get(l.itemId) || 0)} ${esc(it ? it.unit : '')}</span><button class="x" data-rm="${i}">×</button></div><div class="lb">Qty to move (${esc(it ? it.unit : '')})</div><input data-k="qty" inputmode="decimal" value="${l.qty}"></div>`; }).join('')}</div>
+  <button class="btn sec full" id="st_add" style="margin-bottom:12px">+ Add Item</button>
+  <div class="card"><div class="f" style="margin:0"><label>Narration</label><input id="st_narr" value="${esc(v.narration || '')}" placeholder="e.g. Sent by tempo MH04 AB 1234"></div></div>`;
+  savebar(`<button class="btn full" id="st_save">Save</button>`);
+  const rd = () => { v.no = $('#st_no').value.trim(); v.date = $('#st_date').value; v.from = $('#st_from').value; v.to = $('#st_to').value; v.narration = $('#st_narr').value.trim(); };
+  $('#st_from').onchange = () => { rd(); vStxForm(existing); };
+  $('#st_to').onchange = () => { rd(); };
+  $$('#st_lines .line').forEach(el => { const i = +el.dataset.i; $('input', el).oninput = e => { v.lines[i].qty = e.target.value; }; $('[data-rm]', el).onclick = () => { rd(); v.lines.splice(i, 1); vStxForm(existing); }; });
+  $('#st_add').onclick = () => { rd(); pickItem(null, it => { if (!it) return; if (it.type === 'service') return toast('Services have no stock to move'); if (!v.lines.some(l => l.itemId === it.id)) v.lines.push({ itemId: it.id, name: it.name, unit: it.unit || '', qty: 1 }); vStxForm(existing); }, 'finished'); };
+  $('#st_save').onclick = async () => {
+    rd(); v.lines = v.lines.map(l => { const it = item(l.itemId); return { itemId: l.itemId, name: it ? it.name : l.name, unit: it ? (it.unit || '') : (l.unit || ''), qty: num(l.qty) }; }).filter(l => l.qty > 0);
+    if (!v.from || !v.to) return toast('Select both godowns'); if (v.from === v.to) return toast('From and To godown must be different');
+    if (!v.lines.length) { vStxForm(existing); return toast('Add at least one item (qty > 0)'); }
+    if (!v.date) return toast('Enter the date');
+    const a2 = stxAvail(v.from, F.isNew ? null : vch(v.id)), need = new Map(), short = [];
+    v.lines.forEach(l => need.set(l.itemId, (need.get(l.itemId) || 0) + l.qty));
+    need.forEach((q, id) => { const it = item(id), have = a2.get(id) || 0; if (q > have + 1e-9) short.push(`${esc(it ? it.name : '?')} (in ${esc(gdName(v.from))}: ${qf(have)}, moving: ${qf(q)})`); });
+    if (short.length && !(await ask(`Low stock in ${esc(gdName(v.from))}:<br><br>${short.join('<br>')}<br><br>Save anyway? Stock in this godown will go negative.`, { ok: 'Yes, Save', cancel: 'Cancel' }))) return;
+    try { await saveRec('vouchers', v); } catch (e) { return; }
+    await bumpNo('stx', v.no); toast('Stock transfer saved ✓'); F = null; replaceTo('v/' + v.id);
+  };
+}
+
+
 /* ================= Accounts: chart of accounts + double entry ================= */
 const GROUPS = [
   ['capital', 'Capital Account', 'L'], ['loans', 'Loans (Liability)', 'L'], ['curliab', 'Current Liabilities', 'L'], ['creditors', 'Sundry Creditors', 'L'], ['duties', 'Duties & Taxes', 'L'],
@@ -2099,7 +2152,7 @@ function accOpen(id) {
 }
 /* Pure: voucher -> balanced Dr/Cr lines [{a, dr, cr}] */
 function postings(v) {
-  const t = VT[v.type]; if (!t || v.type === 'quote' || v.type === 'prod') return [];
+  const t = VT[v.type]; if (!t || v.type === 'quote' || v.type === 'prod' || v.type === 'stx') return [];
   const main = new Map(), extra = [];
   const add = (a, x) => { x = r2(x); if (a && x) main.set(a, r2((main.get(a) || 0) + x)); };
   const pair = (dr, cr, x) => { x = r2(x); if (!x) return; if (x < 0) { [dr, cr] = [cr, dr]; x = -x; } extra.push([dr, x], [cr, -x]); };
@@ -3809,7 +3862,7 @@ function vGodowns() {
   $('#main').innerHTML = `<div class="card" style="font-size:13px">Keep stock in more than one place? Add each godown / warehouse here. With two or more godowns, every bill line and the item opening stock ask which godown. Entries without a godown count in <b>${esc(gdName('main'))}</b>.</div>
   <div class="list" id="gdList">${G.map(x => `<div class="row" data-gid="${esc(x.id)}"><div class="av">🏬</div><div class="m">${ed ? `<input class="inp gdName" value="${esc(x.name)}" maxlength="40">` : `<div class="t">${esc(x.name)}</div>`}<div class="s">${qty.get(x.id) || 0} items with stock${x.id === 'main' ? ' · default' : ''}</div></div>${ed ? `<button class="btn ghost sm gdRen">Rename</button>` : ''}</div>`).join('')}</div>
   ${ed ? `<div class="card"><h3>Add Godown</h3><div style="display:flex;gap:8px"><input class="inp" id="gdNew" maxlength="40" placeholder="e.g. Bhiwandi Warehouse"><button class="btn" id="gdAdd">Add</button></div></div>
-  <div class="btns"><button class="btn ghost" onclick="go('r/gstock')">Godown-wise Stock Report</button></div>` : ''}`;
+  <div class="btns"><button class="btn ghost" onclick="go('r/gstock')">Godown-wise Stock Report</button>${G.length > 1 ? `<button class="btn ghost" id="gdStx" onclick="go('stx')">🔀 Stock Transfers</button>` : ''}</div>` : ''}`;
   if (!ed) return;
   const clean = x => String(x || '').trim().replace(/\s+/g, ' ');
   const dup = (n, id) => gdList().some(x => x.id !== id && x.name.toLowerCase() === n.toLowerCase());
@@ -4587,6 +4640,7 @@ function routeAllowed(a, b) {
     case 'v': { const v = vch(b); return !v || canSeeV(v); }
     case 'exp': return b === 'new' ? canV('exp') : can('exp');
     case 'prod': return b === 'new' ? canV('prod') : true;
+    case 'stx': return b === 'new' ? canV('stx') : true;
     case 'item': case 'partyf': return b !== 'new' || can('masters');
     case 'reports': return can('reports');
     case 'r': return can('reports');
@@ -4750,7 +4804,7 @@ function clRerender() {
     const { parts } = parseHash(); const [a, b] = parts;
     if ($('#ov').classList.contains('on')) return;
     if (!S.settings.setupDone || (a === 'setup')) return render();
-    const safe = ['home', 'bill', 'stock', 'party', 'more', 'v', 'p', 'reports', 'r'].includes(a) || (a === 'queries' && !$$('.q_rep').some(t => t.value)) || ((a === 'exp' || a === 'prod') && b !== 'new');
+    const safe = ['home', 'bill', 'stock', 'party', 'more', 'v', 'p', 'reports', 'r'].includes(a) || (a === 'queries' && !$$('.q_rep').some(t => t.value)) || ((a === 'exp' || a === 'prod' || a === 'stx') && b !== 'new');
     if (safe) render();
   }, 250);
 }
