@@ -343,10 +343,11 @@ async function audLog(act, store, rec, ch, rt, ref) {
 // settings diff grouped: ledgers / opening balances / period lock / other settings
 async function audSettings() {
   const prev = AUD.snap || {}, cur = S.settings; AUD.snap = clone(cur);
-  const grp = k => /^(ledgers|expCats)/.test(k) ? 'Ledger' : /^(accOpen|company\.openCash)/.test(k) ? 'Opening balance' : /^(lockDate|gstFiled)/.test(k) ? 'Period lock' : 'Settings';
+  const grp = k => /^boms/.test(k) ? 'BOM' : /^(ledgers|expCats)/.test(k) ? 'Ledger' : /^(accOpen|company\.openCash)/.test(k) ? 'Opening balance' : /^(lockDate|gstFiled)/.test(k) ? 'Period lock' : 'Settings';
   const A = audFlat(prev, '', {}), B = audFlat(cur, '', {}), G = {};
   for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) { const g = grp(k); (G[g] = G[g] || [{}, {}]); const ub = o => (o && typeof o === 'object' && !Array.isArray(o) && 'big' in o) ? (o.big || '') : o; if (k in A) setPath(G[g][0], k, ub(A[k])); if (k in B) setPath(G[g][1], k, ub(B[k])); }
   for (const [g, [x, y]] of Object.entries(G)) {
+    if (g === 'BOM') continue; // BOM changes are logged by the BOM screen itself
     const d = audDiff(x, y); if (!d) continue;
     let act = 'Edit', ref = g === 'Settings' ? 'Business settings' : g;
     if (g === 'Period lock') { const o = prev.lockDate || '', n = cur.lockDate || ''; act = o === n ? 'GST filed mark' : (!n || (o && n < o)) ? 'Unlock' : 'Lock'; ref = n ? 'Books locked up to ' + fd(n) : 'Books unlocked'; }
@@ -1008,6 +1009,9 @@ function route() {
       case 'fa': return vFa(q);
       case 'approvals': return vApprovals();
       case 'godowns': return vGodowns();
+      case 'boms': return vBoms(q);
+      case 'bom': return vBomForm(b, q);
+      case 'canmake': return vCanMake();
       default: go('home');
     }
   } catch (e) { console.warn(e); $('#main').innerHTML = emptyBox('⚠️', 'Something went wrong', esc(e.message)); }
@@ -1199,6 +1203,7 @@ function vItemForm(id, q) {
     ${dcOutItem(it.id) > 1e-9 ? `<div class="card" id="itemDcOut" style="font-size:13px"><div class="kv"><span>Out on challan</span><b>${qf(dcOutItem(it.id))} ${esc(it.unit)}</b></div><div class="kv"><span>In hand</span><b>${qf(r2(st - dcOutItem(it.id)))} ${esc(it.unit)}</b></div></div>` : ''}
     ${gdMulti() ? `<div class="card" id="itemGd" style="font-size:13px">${(() => { const m = gdStock().get(it.id) || new Map(); return gdList().map(g => `<div class="kv"><span>${esc(g.name)}</span><b>${qf(r2(m.get(g.id) || 0))} ${esc(it.unit)}</b></div>`).join(''); })()}</div>` : ''}
     ${isBatch(it) ? `<div class="sect">Batches</div><div class="card" id="itemBatch" style="font-size:13px">${(() => { const rs = batchStock(it.id).filter(r => Math.abs(r.qty) > 1e-9); return rs.length ? rs.map(r => `<div class="kv"><span>${esc(batchLbl(r.batch))}${r.exp ? ` <span class="mu">· Exp ${fd(r.exp)}</span>` : ''}${gdMulti() ? ` <span class="mu">· ${esc(gdName(r.godown))}</span>` : ''}</span><b>${qf(r.qty)} ${esc(it.unit)}</b></div>`).join('') : '<span class="mu">No stock</span>'; })()}<div class="btns" style="margin-top:6px"><button class="btn ghost sm" onclick="go('r/bstock')">Batch-wise Stock Report</button></div></div>` : ''}
+    ${(() => { const n = boms().filter(b => b.itemId === it.id).length, u = boms().filter(b => (b.lines || []).some(l => l.itemId === it.id)).length; return n || u || (it.type || 'finished') === 'finished' ? `<div class="btns" style="margin-bottom:10px"><button class="btn ghost sm" id="itemBom" onclick="go('boms?item=${it.id}')">🧾 BOMs (${n})</button>${u ? `<span class="mu" style="font-size:12px;align-self:center">Used in ${u} BOM${u === 1 ? '' : 's'}</span>` : ''}</div>` : ''; })()}
     <div class="sect">Stock Movement</div><div class="list">${mv.length ? mv.slice(0, 50).map(m => `<div class="row" onclick="go('v/${m.v.id}')"><div class="m"><div class="t">${esc(VT[m.v.type].hi)} · ${esc(m.v.no)}</div><div class="s">${fd(m.v.date)} · ${esc(vParty(m.v))}</div></div><div class="rt a ${m.q < 0 ? 'rd' : 'gr'}">${m.q > 0 ? '+' : ''}${qf(m.q)}</div></div>`).join('') : emptyBox('📭', 'No movement yet', '')}</div>`;
   }
   $('#main').innerHTML = `${hist}<div class="sect">${isNew ? 'Item Details' : 'Edit Item'}</div><div class="card">
@@ -1384,7 +1389,7 @@ function exportLedger(id) {
 /* ================= More ================= */
 function vMore() {
   hdr('More', { right: searchBtn() });
-  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['godowns', '🏬', 'Godowns'], ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
+  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
   $('#main').innerHTML = `<div class="mgrid">${m.map(([h, i, l]) => `<button onclick="go('${h}')"><span class="i">${i}</span>${l}</button>`).join('')}</div>
   <div class="card"><h3>New Entry</h3><div class="btns"><button class="btn" onclick="go('new/sale')">+ Sales Invoice</button><button class="btn sec" onclick="go('new/purchase')">+ Purchase Bill</button><button class="btn ghost" onclick="go('new/quote')">+ Quotation</button></div></div>
   <div class="card"><div class="kv"><span>Business</span><b>${esc(co().name)}</b></div><div class="kv"><span>Tax mode</span><span id="moreTax">${TAXMODES.find(x => x[0] === taxMode())[1]}</span></div>${isGstCo() ? `<div class="kv"><span>GSTIN</span><span>${esc(co().gstin || '—')}</span></div>` : ''}<div class="kv"><span>Data</span><span>${S.items.length} items · ${S.parties.length} parties · ${S.vouchers.length} entries</span></div></div>`;
@@ -1979,7 +1984,7 @@ function vView(id) {
     if (v.type === 'payin' || v.type === 'payout') { const p = party(v.partyId); rows.push(['Party', esc(p ? p.name : '-')], ['Amount', `<b>${inr(v.amount)}</b>`], ['Mode', esc(v.mode)], ['Reference', esc(v.ref || '-')]); }
     if (v.type === 'exp') { const sp = expSplit(v); rows.push(['Category', esc(v.category)], ['Amount', `<b>${inr(v.amount)}</b>`], ['Mode', esc(v.mode)]); if (v.vendor) rows.push(['Vendor', esc(v.vendor)]); if (v.vgstin) rows.push(['Vendor GSTIN', esc(v.vgstin)]); if (sp.gst) rows.push(['GST', inr(sp.gst)], ['GST credit claimable', inr(sp.itc)]); if (num(v.tds)) rows.push([`TDS deducted (${tdsSecOf(v)})`, inr(v.tds)], ['Paid to vendor', inr(r2(num(v.amount) - num(v.tds)))]); rows.push(['Business / Personal', sp.personal ? 'Personal (Drawings)' : sp.pct < 100 ? `${sp.pct}% business — ${inr(sp.biz)} expense, ${inr(sp.pers)} drawings` : 'Business']); if (v.km) rows.push(['Odometer / km', esc(v.km)]); if (v.photo) rows.push(['Bill photo', `<img id="vw_photo" src="${v.photo}" style="max-width:180px;border-radius:8px" onclick="openOv('<img src=&quot;'+this.src+'&quot; style=&quot;max-width:100%&quot;>',1)">`]); }
     if (v.entries) { v.entries.forEach(e => rows.push([esc(accName(e.a)), e.dr ? `Dr ${inr(e.dr)}` : `Cr ${inr(e.cr)}`])); if (v.narration) rows.push(['Narration', esc(v.narration)]); }
-    if (v.type === 'prod') { const o = item(v.outItem); rows.push(['Produced', `<b>${esc(o ? o.name : '?')}</b> — ${qf(v.outQty)} ${esc(o ? o.unit : '')}`]); (v.lines || []).forEach(l => { const it = item(l.itemId); rows.push(['Used', `${esc(it ? it.name : '?')} — ${qf(l.qty)} ${esc(it ? it.unit : '')}`]); }); }
+    if (v.type === 'prod') { const o = item(v.outItem); if (v.bomId) rows.push(['From BOM', bomById(v.bomId) ? `<a href="#/bom/${v.bomId}" id="prBom">${esc(bomLabel(bomById(v.bomId)))}</a>` : '<span class="mu">(deleted BOM)</span>']); if (gdMulti() && v.godown) rows.push(['Godown', esc(gdName(v.godown))]); rows.push(['Produced', `<b>${esc(o ? o.name : '?')}</b> — ${qf(v.outQty)} ${esc(o ? o.unit : '')}`]); (v.lines || []).forEach(l => { const it = item(l.itemId); rows.push(['Used', `${esc(it ? it.name : '?')} — ${qf(l.qty)} ${esc(it ? it.unit : '')}`]); }); }
     if (v.type === 'stx') { rows.push(['From godown', `<b id="stxFrom">${esc(gdName(v.from))}</b>`], ['To godown', `<b id="stxTo">${esc(gdName(v.to))}</b>`]); (v.lines || []).forEach(l => { const it = item(l.itemId); rows.push(['Item', `${esc(it ? it.name : l.name || '?')} — ${qf(l.qty)} ${esc(it ? it.unit : l.unit || '')}${l.batch !== undefined ? ` <span class="mu">· Batch ${esc(batchLbl(l.batch))}</span>` : ''}`]); }); if (v.narration) rows.push(['Narration', esc(v.narration)]); }
     rows.unshift(['Date', fd(v.date)], ['No', esc(v.no)]); if (v.note) rows.push(['Note', esc(v.note)]);
     h += `<div class="card">${rows.map(([k, x]) => `<div class="kv"><span>${k}</span><span style="text-align:right">${x}</span></div>`).join('')}</div>
@@ -2417,30 +2422,173 @@ function vProdList() {
   fabBtn(() => go('prod/new')); $('#fab').style.bottom = 'calc(16px + env(safe-area-inset-bottom))';
 }
 function vProdForm(existing) {
-  const route = location.hash;
-  if (!F || F.route !== route) F = { route, isNew: !existing, v: existing ? clone(existing) : { id: uid(), type: 'prod', no: nextNo('prod'), date: today(), outItem: null, outQty: '', lines: [], note: '' } };
-  const v = F.v; const C = compute(); const o = v.outItem && item(v.outItem);
+  const route = location.hash, q = parseHash().q;
+  if (!F || F.route !== route) {
+    F = { route, isNew: !existing, v: existing ? clone(existing) : { id: uid(), type: 'prod', no: nextNo('prod'), date: today(), outItem: null, outQty: '', lines: [], note: '' } };
+    if (!existing && gdMulti()) F.v.godown = gdList()[0].id;
+    const b0 = !existing && q.bom && bomById(q.bom); if (b0) { F.bq = q.qty || b0.outQty; bomFill(F.v, b0, F.bq); }
+    if (existing && existing.bomId) F.bq = existing.outQty;
+  }
+  const v = F.v; const C = compute(); const o = v.outItem && item(v.outItem), old = F.isNew ? null : vch(v.id), multi = gdMulti();
+  const GS = multi ? gdStock() : null, stk = id => multi ? r2((GS.get(id) || new Map()).get(v.godown || 'main') || 0) : (C.stock.get(id) || 0);
+  const B = boms().slice().sort((a, b) => bomLabel(a).localeCompare(bomLabel(b))), short = prodShort(v, old);
   hdr(existing ? 'Edit Production' : 'Production Entry', { back: true });
-  $('#main').innerHTML = `<div class="card"><div class="f2"><div class="f"><label>No</label><input id="pr_no" value="${esc(v.no)}"></div><div class="f"><label>Date</label><input type="date" id="pr_date" value="${v.date}"></div></div></div>
+  $('#main').innerHTML = `<div class="card"><div class="f2"><div class="f"><label>No</label><input id="pr_no" value="${esc(v.no)}"></div><div class="f"><label>Date</label><input type="date" id="pr_date" value="${v.date}"></div></div>
+  ${multi ? `<div class="f" style="margin:0"><label>Godown (material used from and goods made into)</label><select id="pr_gd">${gdList().map(g => `<option value="${esc(g.id)}" ${g.id === (v.godown || 'main') ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>` : ''}</div>
+  ${B.length ? `<div class="sect">From bill of materials (optional)</div><div class="card" id="pr_bomCard"><div class="f"><label>BOM</label><select id="pr_bom"><option value="">— Enter material by hand —</option>${B.map(b => `<option value="${b.id}" ${b.id === v.bomId ? 'selected' : ''}>${esc(bomLabel(b))}${b.def ? ' (default)' : ''}</option>`).join('')}</select></div>
+  <div class="f2"><div class="f"><label>Qty to produce</label><input id="pr_bq" inputmode="decimal" value="${esc(F.bq ?? '')}"></div><div class="f" style="align-self:end"><button class="btn sec full" id="pr_fill">Fill from BOM</button></div></div>
+  <div class="mu" style="font-size:12px">Material used = qty to produce × BOM qty per unit × (1 + wastage %). You can change any line before saving.</div></div>` : ''}
+  ${short.length ? `<div class="card" id="pr_short" style="font-size:13px;border-left:4px solid #e5484d"><b>Not enough stock${multi ? ' in ' + esc(gdName(v.godown)) : ''}</b>${short.map(s => `<div class="kv"><span>${esc(s.it.name)}</span><span>have ${qf(s.have)}, need ${qf(s.need)} — short <b>${qf(s.short)} ${esc(s.it.unit)}</b></span></div>`).join('')}</div>` : ''}
   <div class="sect">What was produced? (Finished item)</div>
-  <div class="card"><button class="pickbtn" id="pr_out">${o ? `<div class="av">${esc(initials(o.name))}</div><div class="m"><div class="t">${esc(o.name)}</div><div class="s">Stock: ${qf(C.stock.get(o.id) || 0)} ${esc(o.unit)}</div></div>` : '<div class="av">+</div><div class="m"><div class="t">Select finished item *</div></div>'}<span class="mu">›</span></button>
+  <div class="card"><button class="pickbtn" id="pr_out">${o ? `<div class="av">${esc(initials(o.name))}</div><div class="m"><div class="t">${esc(o.name)}</div><div class="s">Stock: ${qf(stk(o.id))} ${esc(o.unit)}</div></div>` : '<div class="av">+</div><div class="m"><div class="t">Select finished item *</div></div>'}<span class="mu">›</span></button>
   <div class="f" style="margin:12px 0 0"><label>Quantity produced *</label><input id="pr_qty" inputmode="decimal" value="${v.outQty}"></div></div>
   <div class="sect">What was used? (Raw material)</div>
-  <div id="pr_lines">${v.lines.map((l, i) => { const it = item(l.itemId); return `<div class="line" data-i="${i}"><div class="hd"><b>${esc(it ? it.name : '?')}</b><span class="tag x">Stock ${qf(C.stock.get(l.itemId) || 0)} ${esc(it ? it.unit : '')}</span><button class="x" data-rm="${i}">×</button></div><div class="lb">Qty used (${esc(it ? it.unit : '')})</div><input data-k="qty" inputmode="decimal" value="${l.qty}"></div>`; }).join('')}</div>
+  <div id="pr_lines">${v.lines.map((l, i) => { const it = item(l.itemId); return `<div class="line" data-i="${i}"><div class="hd"><b>${esc(it ? it.name : '?')}</b><span class="tag x">Stock ${qf(stk(l.itemId))} ${esc(it ? it.unit : '')}</span><button class="x" data-rm="${i}">×</button></div><div class="lb">Qty used (${esc(it ? it.unit : '')})</div><input data-k="qty" inputmode="decimal" value="${l.qty}"></div>`; }).join('')}</div>
   <button class="btn sec full" id="pr_add" style="margin-bottom:12px">+ Add Raw Material</button>
   <div class="card"><div class="f" style="margin:0"><label>Note</label><input id="pr_note" value="${esc(v.note)}"></div></div>`;
   savebar(`<button class="btn full" id="pr_save">Save</button>`);
-  const rd = () => { v.no = $('#pr_no').value.trim(); v.date = $('#pr_date').value; v.outQty = $('#pr_qty').value; v.note = $('#pr_note').value.trim(); };
+  const rd = () => { v.no = $('#pr_no').value.trim(); v.date = $('#pr_date').value; v.outQty = $('#pr_qty').value; v.note = $('#pr_note').value.trim(); if ($('#pr_gd')) v.godown = $('#pr_gd').value; if ($('#pr_bq')) F.bq = $('#pr_bq').value; };
   $$('#pr_lines .line').forEach(el => { const i = +el.dataset.i; $('input', el).oninput = e => { v.lines[i].qty = e.target.value; }; $('[data-rm]', el).onclick = () => { rd(); v.lines.splice(i, 1); vProdForm(existing); }; });
   $('#pr_out').onclick = () => { rd(); pickItem('finished', it => { v.outItem = it.id; vProdForm(existing); }, 'finished'); };
   $('#pr_add').onclick = () => { rd(); pickItem(null, it => { if (it.id === v.outItem) return toast('The same item cannot be its own raw material'); if (!v.lines.some(l => l.itemId === it.id)) v.lines.push({ itemId: it.id, qty: 1 }); vProdForm(existing); }, 'raw'); };
+  if ($('#pr_gd')) $('#pr_gd').onchange = () => { rd(); vProdForm(existing); };
+  if ($('#pr_bom')) {
+    const fill = () => { rd(); const b = bomById($('#pr_bom').value); if (!b) { delete v.bomId; return vProdForm(existing); } if (!(num(F.bq) > 0)) F.bq = b.outQty; bomFill(v, b, num(F.bq)); vProdForm(existing); };
+    $('#pr_bom').onchange = fill; $('#pr_fill').onclick = () => { if (!$('#pr_bom').value) return toast('Select a BOM'); fill(); };
+  }
   $('#pr_save').onclick = async () => {
-    rd(); v.outQty = num(v.outQty); v.lines = v.lines.map(l => ({ itemId: l.itemId, qty: num(l.qty) })).filter(l => l.qty > 0);
+    rd(); v.outQty = num(v.outQty);
+    if (multi) { v.godown = v.godown || 'main'; v.lines = v.lines.map(l => ({ itemId: l.itemId, qty: num(l.qty), godown: v.godown })).filter(l => l.qty > 0); } else { delete v.godown; v.lines = v.lines.map(l => ({ itemId: l.itemId, qty: num(l.qty) })).filter(l => l.qty > 0); }
+    if (v.bomId && !bomById(v.bomId)) delete v.bomId;
     if (!v.outItem) return toast('Select the finished item'); if (!(v.outQty > 0)) return toast('Enter the quantity produced'); if (!v.lines.length) return toast('Add at least one raw material');
-    const needs = new Map(); v.lines.forEach(l => needs.set(l.itemId, (needs.get(l.itemId) || 0) + l.qty));
-    if (!(await stockWarn(needs, F.isNew ? null : vch(v.id)))) return;
+    if (multi) { const sh = prodShort(v, old); if (sh.length && !(await ask(`Low stock in ${esc(gdName(v.godown))}:<br><br>${sh.map(s => `${esc(s.it.name)} (available: ${qf(s.have)}, needed: ${qf(s.need)})`).join('<br>')}<br><br>Save anyway? Stock will go negative.`, { ok: 'Yes, Save', cancel: 'Cancel' }))) return; }
+    else { const needs = new Map(); v.lines.forEach(l => needs.set(l.itemId, (needs.get(l.itemId) || 0) + l.qty)); if (!(await stockWarn(needs, old))) return; }
     await saveRec('vouchers', v); await bumpNo('prod', v.no); toast('Production saved ✓ — stock updated'); F = null; replaceTo('v/' + v.id);
   };
+}
+
+/* ================= Bill of Materials (D2c) =================
+   Stored in settings.boms (synced with settings, no rules change): [{ id, itemId, name, outQty, lines: [{ itemId, qty, wast }], oh, note, def }]
+   line qty = qty used for outQty units of the finished item; wast = wastage %; oh = labour / overhead cost per 1 unit of finished item.
+   A BOM never posts anything; the Production entry made from it moves stock exactly like a manual one. */
+const boms = () => (S.settings && Array.isArray(S.settings.boms) ? S.settings.boms : []);
+const bomById = id => boms().find(b => b.id === id);
+const bomR3 = n => Math.round((+n || 0) * 1000 + Number.EPSILON * 1000) / 1000;
+function bomLabel(b) { const it = item(b.itemId); return `${it ? it.name : '(deleted item)'} — ${b.name || 'BOM'}`; }
+function bomNeed(b, l) { return num(l.qty) * (1 + num(l.wast) / 100) / (num(b.outQty) || 1); } // per 1 unit of finished item, incl. wastage
+function bomUse(b, l, qty) { return bomR3(num(qty) / (num(b.outQty) || 1) * num(l.qty) * (1 + num(l.wast) / 100)); }
+function bomFill(v, b, qty) { v.bomId = b.id; v.outItem = b.itemId; v.outQty = num(qty); v.lines = (b.lines || []).filter(l => item(l.itemId)).map(l => ({ itemId: l.itemId, qty: bomUse(b, l, qty) })).filter(l => l.qty > 0); }
+function bomCost(b) {
+  const rows = (b.lines || []).map(l => { const it = item(l.itemId), need = bomNeed(b, l), rate = num(it && it.purchaseRate); return { l, it, need, rate, amt: need * rate }; });
+  const mat = rows.reduce((s, r) => s + r.amt, 0), oh = num(b.oh), unit = r2(mat + oh), fi = item(b.itemId), sale = num(fi && fi.saleRate);
+  return { rows, mat: r2(mat), oh: r2(oh), unit, batch: r2((mat + oh) * (num(b.outQty) || 1)), sale: r2(sale), profit: r2(sale - unit), margin: sale ? r2((sale - unit) / sale * 100) : null };
+}
+function bomCanMake(b, stock) { // max whole units producible from current stock + the limiting component
+  let best = null;
+  for (const l of b.lines || []) { const it = item(l.itemId); if (!it || it.type === 'service') continue; const need = bomNeed(b, l); if (!(need > 0)) continue;
+    const have = r2(stock.get(l.itemId) || 0), m = Math.max(0, Math.floor(have / need + 1e-9));
+    if (!best || m < best.max) best = { max: m, it, have, need }; }
+  return best || { max: null, it: null, have: 0, need: 0 };
+}
+function bomSum(b) { const fi = item(b.itemId); return [`Makes ${qf(b.outQty)} ${fi ? fi.unit : ''}`.trim(), 'Components: ' + (b.lines || []).map(l => `${(item(l.itemId) || {}).name || '?'}×${qf(l.qty)}${num(l.wast) ? ` (+${qf(l.wast)}%)` : ''}`).join(', '), num(b.oh) ? `Overhead ${r2(b.oh)}/unit` : '', b.def ? 'Default' : ''].filter(Boolean).join('; ').slice(0, 600); }
+function bomChanges(a, b) {
+  const out = [], f = (l, x, y) => { if (String(x) !== String(y)) out.push(`${l}: ${x === '' ? '—' : x} → ${y === '' ? '—' : y}`); };
+  f('Name', a.name || '', b.name || ''); f('Item', (item(a.itemId) || {}).name || '', (item(b.itemId) || {}).name || ''); f('Output qty', qf(a.outQty), qf(b.outQty)); f('Overhead per unit', r2(num(a.oh)), r2(num(b.oh))); f('Default', a.def ? 'Yes' : 'No', b.def ? 'Yes' : 'No'); f('Notes', a.note || '', b.note || '');
+  const cl = x => (x.lines || []).map(l => `${(item(l.itemId) || {}).name || '?'}×${qf(l.qty)}${num(l.wast) ? ` (+${qf(l.wast)}%)` : ''}`).join(', ');
+  f('Components', cl(a), cl(b)); return out.join('; ').slice(0, 600);
+}
+function vBoms(q) {
+  BF = null; hdr('Bill of Materials', { back: true });
+  const fi = q.item && item(q.item), ed = can('masters'), C = compute(), cost = can('cost');
+  const list = boms().filter(b => !fi || b.itemId === fi.id).slice().sort((a, b) => bomLabel(a).localeCompare(bomLabel(b)) || (b.def ? 1 : 0) - (a.def ? 1 : 0));
+  $('#main').innerHTML = `<p class="mu" style="margin:0 4px 12px;font-size:13px">A BOM lists the raw material needed to make a finished item. Pick it in a Production entry and the material lines fill in by themselves.${fi ? ` Showing BOMs of <b>${esc(fi.name)}</b> · <a href="#/boms">show all</a>` : ''}</p>
+  <div class="btns" style="margin-bottom:10px">${ed ? `<button class="btn" id="bomNew" onclick="go('bom/new${fi ? '?item=' + fi.id : ''}')">+ New BOM</button>` : ''}<button class="btn ghost" id="bomCanBtn" onclick="go('canmake')">Can make report</button></div>
+  <div class="list" id="bomList">${list.length ? list.map(b => { const it = item(b.itemId), cm = bomCanMake(b, C.stock), cs = cost ? bomCost(b) : null; return `<div class="row" data-bid="${b.id}" onclick="go('bom/${b.id}')"><div class="av">🧾</div><div class="m"><div class="t">${esc(bomLabel(b))}${b.def ? ' <span class="tag g">Default</span>' : ''}</div><div class="s">Makes ${qf(b.outQty)} ${esc(it ? it.unit : '')} · ${(b.lines || []).length} component${(b.lines || []).length === 1 ? '' : 's'} · Can make ${cm.max === null ? '—' : qf(cm.max)}</div></div>${cs ? `<div class="rt"><div class="a">${inr(cs.unit)}</div><div class="mu" style="font-size:11px">cost / unit</div></div>` : ''}</div>`; }).join('') : emptyBox('🧾', fi ? 'No BOM for this item yet' : 'No BOMs yet', '', ed ? `<button class="btn" onclick="go('bom/new${fi ? '?item=' + fi.id : ''}')">+ New BOM</button>` : '')}</div>`;
+}
+let BF = null;
+function vBomForm(id, q) {
+  const route = location.hash, isNew = id === 'new', ex = isNew ? null : bomById(id);
+  if (!isNew && !ex) return go('boms');
+  if (!BF || BF.route !== route) BF = { route, isNew, b: ex ? clone(ex) : { id: 'bom' + uid(), itemId: q.item && item(q.item) ? q.item : null, name: 'Standard', outQty: 1, lines: [], oh: '', note: '', def: false } };
+  const b = BF.b, ed = can('masters'), fi = b.itemId && item(b.itemId), C = compute(), dis = ed ? '' : ' disabled';
+  hdr(isNew ? 'New BOM' : bomLabel(b), { back: true });
+  $('#main').innerHTML = `<div class="sect">Finished item</div>
+  <div class="card"><button class="pickbtn" id="bm_item"${dis}>${fi ? `<div class="av">${esc(initials(fi.name))}</div><div class="m"><div class="t">${esc(fi.name)}</div><div class="s">Stock: ${qf(C.stock.get(fi.id) || 0)} ${esc(fi.unit)}</div></div>` : '<div class="av">+</div><div class="m"><div class="t">Select finished item *</div></div>'}<span class="mu">›</span></button>
+  <div class="f2" style="margin-top:12px"><div class="f"><label>BOM name</label><input id="bm_name" maxlength="40" value="${esc(b.name || '')}"${dis}></div><div class="f"><label>Output qty *${fi ? ` (${esc(fi.unit)})` : ''}</label><input id="bm_out" inputmode="decimal" value="${b.outQty}"${dis}></div></div>
+  <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="bm_def" ${b.def ? 'checked' : ''}${dis}> Default BOM for this item</label></div>
+  <div class="sect">Components (for the output qty above)</div>
+  <div id="bm_lines">${b.lines.map((l, i) => { const it = item(l.itemId); return `<div class="line" data-i="${i}"><div class="hd"><b>${esc(it ? it.name : '?')}</b><span class="tag x">Stock ${qf(C.stock.get(l.itemId) || 0)} ${esc(it ? it.unit : '')}</span>${ed ? `<button class="x" data-rm="${i}">×</button>` : ''}</div><div class="f2"><div class="f"><label>Qty (${esc(it ? it.unit : '')})</label><input data-k="qty" inputmode="decimal" value="${l.qty}"${dis}></div><div class="f"><label>Wastage %</label><input data-k="wast" inputmode="decimal" value="${l.wast || ''}" placeholder="0"${dis}></div></div></div>`; }).join('') || '<div class="card mu" style="font-size:13px">No components yet</div>'}</div>
+  ${ed ? `<button class="btn sec full" id="bm_add" style="margin-bottom:12px">+ Add Component</button>` : ''}
+  <div class="card"><div class="f"><label>Labour / overhead cost per unit (₹, optional)</label><input id="bm_oh" inputmode="decimal" value="${b.oh || ''}" placeholder="0"${dis}></div><div class="f" style="margin:0"><label>Notes</label><input id="bm_note" value="${esc(b.note || '')}"${dis}></div></div>
+  <div id="bm_costBox"></div>
+  ${!isNew ? `<div class="btns" style="margin-bottom:12px">${canV('prod') ? `<button class="btn" id="bm_prod" onclick="go('prod/new?bom=${b.id}')">🏭 Produce with this BOM</button>` : ''}${ed ? `<button class="btn dan" id="bm_del">Delete BOM</button>` : ''}</div>` : ''}`;
+  const drawCost = () => {
+    const box = $('#bm_costBox'); if (!box) return;
+    if (!can('cost') || !b.itemId || !(num(b.outQty) > 0)) { box.innerHTML = ''; return; }
+    const cs = bomCost(b), fi2 = item(b.itemId), u = fi2 ? fi2.unit : '';
+    box.innerHTML = `<div class="sect">Cost sheet (per 1 ${esc(u)})</div><div class="tblw"><table class="t" id="bm_cost"><thead><tr><th>Component</th><th class="n">Qty / unit</th><th class="n">Rate</th><th class="n">Cost</th></tr></thead><tbody>${cs.rows.map(r => `<tr><td>${esc(r.it ? r.it.name : '?')}${num(r.l.wast) ? ` <span class="mu">+${qf(r.l.wast)}%</span>` : ''}</td><td class="n">${qf(bomR3(r.need))}</td><td class="n">${nfa(r.rate)}</td><td class="n">${nfa(r2(r.amt))}</td></tr>`).join('')}
+    <tr><td>Material cost</td><td></td><td></td><td class="n" id="bm_mat">${nfa(cs.mat)}</td></tr><tr><td>Labour / overhead</td><td></td><td></td><td class="n">${nfa(cs.oh)}</td></tr>
+    <tr><td><b>Cost per unit</b></td><td></td><td></td><td class="n"><b id="bm_unit">${nfa(cs.unit)}</b></td></tr>
+    <tr><td>Sale rate</td><td></td><td></td><td class="n" id="bm_sale">${nfa(cs.sale)}</td></tr>
+    <tr><td>Profit per unit</td><td></td><td></td><td class="n" id="bm_profit">${nfa(cs.profit)}</td></tr>
+    <tr><td><b>Margin</b></td><td></td><td></td><td class="n"><b id="bm_margin" class="${cs.margin !== null && cs.margin < 0 ? 'rd' : ''}">${cs.margin === null ? '—' : r2(cs.margin) + '%'}</b></td></tr></tbody></table></div>
+    <p class="mu" style="font-size:11.5px;margin:-6px 4px 12px">Component cost uses each item's purchase rate, wastage included. Margin = (sale rate − cost) ÷ sale rate. Cost for ${qf(b.outQty)} ${esc(u)}: ${inr(cs.batch)}.</p>`;
+  };
+  drawCost();
+  if (!ed) return;
+  const rd = () => { b.name = $('#bm_name').value.trim(); b.outQty = $('#bm_out').value; b.def = $('#bm_def').checked; b.oh = $('#bm_oh').value; b.note = $('#bm_note').value.trim(); };
+  ['#bm_out', '#bm_oh'].forEach(s => $(s).oninput = () => { rd(); drawCost(); });
+  $$('#bm_lines .line').forEach(el => { const i = +el.dataset.i; $$('input', el).forEach(inp => inp.oninput = e => { b.lines[i][inp.dataset.k] = e.target.value; drawCost(); }); $('[data-rm]', el).onclick = () => { rd(); b.lines.splice(i, 1); vBomForm(id, q); }; });
+  $('#bm_item').onclick = () => { rd(); pickItem('finished', it => { if (b.lines.some(l => l.itemId === it.id)) return toast('This item is a component of this BOM'); b.itemId = it.id; vBomForm(id, q); }, 'finished'); };
+  $('#bm_add').onclick = () => { rd(); pickItem(null, it => { if (it.id === b.itemId) return toast('The same item cannot be its own component'); if (it.type === 'service') return toast('A service cannot be a component'); if (b.lines.some(l => l.itemId === it.id)) return toast('Already added'); b.lines.push({ itemId: it.id, qty: 1, wast: '' }); vBomForm(id, q); }, 'raw'); };
+  const del = $('#bm_del'); if (del) del.onclick = async () => {
+    if (!can('masters')) return denyToast();
+    if (!(await ask(`Delete BOM ${esc(bomLabel(ex))}? Production entries already saved are not changed.`, { ok: 'Delete', danger: true }))) return;
+    let L = boms().filter(x => x.id !== ex.id); if (ex.def) { const nx = L.find(x => x.itemId === ex.itemId); if (nx) L = L.map(x => x.id === nx.id ? { ...x, def: true } : x); }
+    S.settings.boms = L; await saveSettings(); await audLog('Delete', 'settings', null, bomSum(ex), 'BOM', bomLabel(ex)); dirty(); BF = null; toast('BOM deleted'); replaceTo('boms');
+  };
+  savebar(`<button class="btn full" id="bm_save">Save BOM</button>`);
+  $('#bm_save').onclick = async () => {
+    if (!can('masters')) return denyToast();
+    rd(); const out = num(b.outQty);
+    if (!b.itemId || !item(b.itemId)) return toast('Select the finished item'); if (!(out > 0)) return toast('Enter the output qty');
+    const lines = b.lines.map(l => ({ itemId: l.itemId, qty: num(l.qty), wast: num(l.wast) })).filter(l => l.qty > 0);
+    if (!lines.length) return toast('Add at least one component with qty'); if (lines.some(l => l.wast < 0 || l.wast >= 100)) return toast('Wastage % must be between 0 and 99');
+    if (num(b.oh) < 0) return toast('Overhead cannot be negative');
+    const rec = { id: b.id, itemId: b.itemId, name: b.name || 'Standard', outQty: out, lines, oh: num(b.oh), note: b.note || '', def: !!b.def };
+    const others = boms().filter(x => x.id !== rec.id);
+    if (others.some(x => x.itemId === rec.itemId && (x.name || '').toLowerCase() === rec.name.toLowerCase())) return toast('This item already has a BOM with this name');
+    if (!others.some(x => x.itemId === rec.itemId && x.def)) rec.def = true; // first BOM of an item is its default
+    let L = others.map(x => rec.def && x.itemId === rec.itemId && x.def ? { ...x, def: false } : x);
+    if (ex && ex.def && !rec.def) { const nx = L.find(x => x.itemId === ex.itemId); if (nx) L = L.map(x => x.id === nx.id ? { ...x, def: true } : x); }
+    const i = boms().findIndex(x => x.id === rec.id); if (i >= 0) L.splice(Math.min(i, L.length), 0, rec); else L.push(rec);
+    S.settings.boms = L; await saveSettings();
+    if (!ex) await audLog('Create', 'settings', null, bomSum(rec), 'BOM', bomLabel(rec)); else { const d = bomChanges(ex, rec); if (d) await audLog('Edit', 'settings', null, d, 'BOM', bomLabel(rec)); }
+    dirty(); BF = null; toast('BOM saved ✓'); replaceTo('bom/' + rec.id);
+  };
+}
+function canMakeRows() {
+  const C = compute();
+  return boms().slice().sort((a, b) => bomLabel(a).localeCompare(bomLabel(b))).map(b => { const it = item(b.itemId), cm = bomCanMake(b, C.stock); return { b, name: bomLabel(b), unit: it ? it.unit : '', outQty: num(b.outQty), max: cm.max, lim: cm.it ? cm.it.name : '', limUnit: cm.it ? cm.it.unit : '', have: cm.have, need: bomR3(cm.need) }; });
+}
+function vCanMake() {
+  hdr('Can make', { back: true }); const rows = canMakeRows();
+  $('#main').innerHTML = `<p class="mu" style="margin:0 4px 12px;font-size:13px">How much of each finished item the current stock of raw material can make (all godowns, wastage included), and the component that runs out first.</p>
+  ${rows.length ? `<div class="tblw"><table class="t" id="cm_tbl"><thead><tr><th>BOM</th><th class="n">Can make</th><th>Limiting component</th><th class="n">In stock</th><th class="n">Needed / unit</th></tr></thead><tbody>${rows.map(r => `<tr data-bid="${r.b.id}"><td>${esc(r.name)}</td><td class="n cm_max">${r.max === null ? '—' : qf(r.max) + ' ' + esc(r.unit)}</td><td class="cm_lim">${esc(r.lim)}</td><td class="n">${r.lim ? qf(r.have) + ' ' + esc(r.limUnit) : ''}</td><td class="n">${r.lim ? qf(r.need) : ''}</td></tr>`).join('')}</tbody></table></div>
+  <div class="btns"><button class="btn ghost" id="cm_csv">⬇ CSV</button></div>` : emptyBox('🧾', 'No BOMs yet', '', can('masters') ? `<button class="btn" onclick="go('bom/new')">+ New BOM</button>` : '')}`;
+  const c = $('#cm_csv'); if (c) c.onclick = () => { download('Can_make.csv', toCSV([['Finished item / BOM', 'Output qty', 'Can make', 'Unit', 'Limiting component', 'In stock', 'Needed per unit'], ...rows.map(r => [r.name, r.outQty, r.max === null ? '' : r.max, r.unit, r.lim, r.lim ? r.have : '', r.lim ? r.need : ''])]), 'text/csv'); toast('CSV downloaded'); };
+}
+// production shortage: per component, in the chosen godown when godowns are on (the entry being edited is added back)
+function prodShort(v, old) {
+  const multi = gdMulti(), g = v.godown || 'main', C = compute(), GS = multi ? gdStock() : null, need = new Map(), out = [];
+  (v.lines || []).forEach(l => need.set(l.itemId, (need.get(l.itemId) || 0) + num(l.qty)));
+  need.forEach((q, id) => {
+    const it = item(id); if (!it || it.type === 'service' || !(q > 0)) return;
+    let have = multi ? ((GS.get(id) || new Map()).get(g) || 0) : (C.stock.get(id) || 0);
+    if (old) { if (old.outItem === id && (!multi || (old.godown || 'main') === g)) have -= num(old.outQty); (old.lines || []).forEach(l => { if (l.itemId === id && (!multi || (l.godown || old.godown || 'main') === g)) have += num(l.qty); }); }
+    have = r2(have); if (q > have + 1e-9) out.push({ it, have, need: bomR3(q), short: bomR3(q - have) });
+  });
+  return out;
 }
 
 
@@ -5065,7 +5213,7 @@ function routeAllowed(a, b) {
     case 'exp': return b === 'new' ? canV('exp') : can('exp');
     case 'prod': return b === 'new' ? canV('prod') : true;
     case 'stx': return b === 'new' ? canV('stx') : true;
-    case 'item': case 'partyf': return b !== 'new' || can('masters');
+    case 'item': case 'partyf': case 'bom': return b !== 'new' || can('masters');
     case 'reports': return can('reports');
     case 'r': return can('reports');
     case 'audit': return can('reports');
