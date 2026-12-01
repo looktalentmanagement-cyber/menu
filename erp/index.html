@@ -290,7 +290,7 @@ async function delRec(store, id) {
 const AUD_T = 'audit';
 const AUD = { snap: null };
 const AUD_RT = { items: 'Item', parties: 'Party', vouchers: 'Voucher' };
-const AUD_SKIP = new Set(['ostat', 'ostatAt', 'updatedAt', 'createdAt', 'id', 'counters', 'pin', 'taxIn', 'posC', 'setupDone', 'appr', 'mkBy', 'mkAt', 'apprBy', 'apprAt', 'rejWhy']);
+const AUD_SKIP = new Set(['ostat', 'ostatAt', 'rets', 'updatedAt', 'createdAt', 'id', 'counters', 'pin', 'taxIn', 'posC', 'setupDone', 'appr', 'mkBy', 'mkAt', 'apprBy', 'apprAt', 'rejWhy']);
 const AUD_BIG = new Set(['photo', 'img', 'logo', 'company.logo', 'billImg']);
 function audWho() { if (!clOn()) return 'This device'; return (CL.cfg.email || CL.cfg.name || 'User') + ' (' + (ROLES[ROLE()] || ROLE()) + ')'; }
 function audVal(x) { if (x === undefined || x === null || x === '') return '—'; if (typeof x === 'boolean') return x ? 'Yes' : 'No'; if (typeof x === 'number') return String(r2(x)); const t = String(x); return t.length > 40 ? t.slice(0, 37) + '…' : t; }
@@ -588,7 +588,11 @@ const NOTE_REASONS = ['Sales Return', 'Post Sale Discount', 'Deficiency in servi
 const TMODES = [['1', 'Road'], ['2', 'Rail'], ['3', 'Air'], ['4', 'Ship']];
 const COMP_RATES = [[1, '1% — Manufacturer / Trader'], [5, '5% — Restaurant'], [6, '6% — Services / Others']];
 const SALES_SIDE = t => t !== 'purchase' && t !== 'pret' && t !== 'po';
-const ORD_T = ['so', 'po'], isOrd = t => ORD_T.includes(t), NOPOST = t => t === 'quote' || isOrd(t); // orders + quotations: no stock, ledger or return effect
+const ORD_T = ['so', 'po'], isOrd = t => ORD_T.includes(t), isDc = t => t === 'dc', NOPOST = t => t === 'quote' || isOrd(t) || isDc(t); // orders + quotations + delivery challans: no stock, ledger or return effect
+const stkDir = t => isDc(t) ? -1 : ((VT[t] && VT[t].stock) || 0); // challan lines pick godown / batch like a sale, but never move book stock
+/* Delivery challan purposes: [key, label, e-way sub-supply type, sub-supply description] */
+const DC_PURP = [['approval', 'Supply on approval', 8, 'Supply on approval'], ['job', 'Job work', 4, ''], ['sale', 'Sale to follow', 1, ''], ['branch', 'Branch transfer', 5, ''], ['other', 'Other', 8, 'Others']];
+const dcPurp = v => DC_PURP.find(p => p[0] === (v && v.purpose)) || DC_PURP[0];
 const vMode = v => v.taxMode || 'regular';
 function setPath(o, path, val) { const ks = path.split('.'); let x = o; for (let i = 0; i < ks.length - 1; i++) x = x[ks[i]] = (x[ks[i]] && typeof x[ks[i]] === 'object') ? x[ks[i]] : {}; x[ks[ks.length - 1]] = val; }
 function getPath(o, path) { return path.split('.').reduce((x, k) => x == null ? undefined : x[k], o); }
@@ -604,6 +608,7 @@ const VT = {
   quote: { label: 'Quotation / Estimate', hi: 'Quotation', pre: () => 'QT-', stock: 0, party: 0, kind: 'cust', lines: true, tag: 'x' },
   so: { label: 'Sales Order', hi: 'Sales Order', pre: () => 'SO-', stock: 0, party: 0, kind: 'cust', lines: true, tag: 'x', ord: 'sale' },
   po: { label: 'Purchase Order', hi: 'Purchase Order', pre: () => 'PO-', stock: 0, party: 0, kind: 'supp', lines: true, tag: 'x', ord: 'purchase' },
+  dc: { label: 'Delivery Challan', hi: 'Delivery Challan', pre: () => 'DC-', stock: 0, party: 0, kind: 'cust', lines: true, tag: 'x' },
   payin: { label: 'Payment Received', hi: 'Payment In', pre: () => 'RC-', party: -1, kind: 'cust', tag: 'g' },
   payout: { label: 'Payment Made', hi: 'Payment Out', pre: () => 'PY-', party: 1, kind: 'supp', tag: 'r' },
   prod: { label: 'Production Entry', hi: 'Production', pre: () => 'PR-', tag: 'x' },
@@ -1116,6 +1121,7 @@ function vRow(v) {
   if (v.type === 'sale' || v.type === 'purchase') { const due = r2(num(v.total) - num(v.paid) - num(v.tds)); right += due <= 0 ? '<span class="tag g">Paid</span>' : (num(v.paid) ? '<span class="tag w">Partial</span>' : (v.partyId ? '<span class="tag r">Unpaid</span>' : '')); }
   if (v.type === 'quote' && v.converted) right += '<span class="tag g">Converted</span>';
   if (isOrd(v.type)) { const st = ordStatus(v); right += `<span class="tag ${ORD_TAG[st]} ost">${st}</span>`; if (v.due) sub += ` · Delivery ${fd(v.due)}`; }
+  if (isDc(v.type)) { const st = dcInfo(v).status; right += `<span class="tag ${DC_TAG[st]} ost">${st}</span>`; sub += ` · ${dcPurp(v)[1]}`; }
   if (v.appr === 'pending') right += '<span class="tag w">Pending approval</span>'; else if (v.appr === 'rejected') right += '<span class="tag r">Rejected</span>';
   return `<div class="row" onclick="go('v/${v.id}')"><div class="av" style="font-size:11px">${esc((v.no || '').slice(0, 4))}</div><div class="m"><div class="t">${esc(vParty(v) || t.hi)} <span class="tag ${t.tag}">${esc(v.no || '')}</span></div><div class="s">${sub}</div></div><div class="rt">${right}</div></div>`;
 }
@@ -1156,7 +1162,7 @@ function vBills(q) {
   fabBtn(newMenu);
 }
 function newMenu() {
-  const opts = [['new/sale', '₹', 'Sales Invoice'], ['new/purchase', '🛒', 'Purchase Bill'], ['new/quote', '📝', 'Quotation / Estimate'], ['new/so', '📋', 'Sales Order'], ['new/po', '📦', 'Purchase Order'], ['orders', '📑', 'Orders (open)'], ['pay/payin', '⬇', 'Payment In (received)'], ['pay/payout', '⬆', 'Payment Out (paid)'], ['new/sret', '↩', 'Sales Return (Credit Note)'], ['new/cn', '➖', 'Credit Note (price / discount)'], ['new/dn', '➕', 'Debit Note (extra charge)'], ['new/pret', '↪', 'Purchase Return (Debit Note)'], ['exp/new', '💸', 'Expense'], ['prod/new', '🏭', 'Production Entry'], ...(gdMulti() && canV('stx') ? [['stx/new', '🔀', 'Stock Transfer']] : []), ['acv/rcpt', '📥', 'Receipt (accounts)'], ['acv/pmt', '📤', 'Payment (accounts)'], ['acv/contra', '🔁', 'Contra (cash / bank)'], ['acv/jv', '📓', 'Journal']];
+  const opts = [['new/sale', '₹', 'Sales Invoice'], ['new/purchase', '🛒', 'Purchase Bill'], ['new/quote', '📝', 'Quotation / Estimate'], ['new/so', '📋', 'Sales Order'], ['new/po', '📦', 'Purchase Order'], ['new/dc', '🚚', 'Delivery Challan'], ['orders', '📑', 'Orders (open)'], ['pay/payin', '⬇', 'Payment In (received)'], ['pay/payout', '⬆', 'Payment Out (paid)'], ['new/sret', '↩', 'Sales Return (Credit Note)'], ['new/cn', '➖', 'Credit Note (price / discount)'], ['new/dn', '➕', 'Debit Note (extra charge)'], ['new/pret', '↪', 'Purchase Return (Debit Note)'], ['exp/new', '💸', 'Expense'], ['prod/new', '🏭', 'Production Entry'], ...(gdMulti() && canV('stx') ? [['stx/new', '🔀', 'Stock Transfer']] : []), ['acv/rcpt', '📥', 'Receipt (accounts)'], ['acv/pmt', '📤', 'Payment (accounts)'], ['acv/contra', '🔁', 'Contra (cash / bank)'], ['acv/jv', '📓', 'Journal']];
   sheet('New Entry', `<div class="list">${opts.map(([h, i, l]) => `<div class="row" onclick="closeOv();go('${h}')"><div class="av">${i}</div><div class="m"><div class="t">${l}</div></div></div>`).join('')}</div>`);
 }
 
@@ -1190,6 +1196,7 @@ function vItemForm(id, q) {
     S.vouchers.forEach(v => { const t = VT[v.type]; if (t.lines && t.stock) v.lines.forEach(l => { if (l.itemId === it.id) mv.push({ v, q: t.stock * num(l.qty) }); }); if (v.type === 'prod') { if (v.outItem === it.id) mv.push({ v, q: num(v.outQty) }); (v.lines || []).forEach(l => { if (l.itemId === it.id) mv.push({ v, q: -num(l.qty) }); }); } });
     mv.sort((a, b) => vSort(a.v, b.v));
     hist = `<div class="grid2"><div class="stat ${st < 0 ? 'r' : 'b'}"><div class="l">Current Stock</div><div class="v" id="curStock">${qf(st)} ${esc(it.unit)}</div></div>${can('cost') ? `<div class="stat"><div class="l">Stock Value</div><div class="v">${inr(st * num(it.purchaseRate))}</div></div>` : ''}</div>
+    ${dcOutItem(it.id) > 1e-9 ? `<div class="card" id="itemDcOut" style="font-size:13px"><div class="kv"><span>Out on challan</span><b>${qf(dcOutItem(it.id))} ${esc(it.unit)}</b></div><div class="kv"><span>In hand</span><b>${qf(r2(st - dcOutItem(it.id)))} ${esc(it.unit)}</b></div></div>` : ''}
     ${gdMulti() ? `<div class="card" id="itemGd" style="font-size:13px">${(() => { const m = gdStock().get(it.id) || new Map(); return gdList().map(g => `<div class="kv"><span>${esc(g.name)}</span><b>${qf(r2(m.get(g.id) || 0))} ${esc(it.unit)}</b></div>`).join(''); })()}</div>` : ''}
     ${isBatch(it) ? `<div class="sect">Batches</div><div class="card" id="itemBatch" style="font-size:13px">${(() => { const rs = batchStock(it.id).filter(r => Math.abs(r.qty) > 1e-9); return rs.length ? rs.map(r => `<div class="kv"><span>${esc(batchLbl(r.batch))}${r.exp ? ` <span class="mu">· Exp ${fd(r.exp)}</span>` : ''}${gdMulti() ? ` <span class="mu">· ${esc(gdName(r.godown))}</span>` : ''}</span><b>${qf(r.qty)} ${esc(it.unit)}</b></div>`).join('') : '<span class="mu">No stock</span>'; })()}<div class="btns" style="margin-top:6px"><button class="btn ghost sm" onclick="go('r/bstock')">Batch-wise Stock Report</button></div></div>` : ''}
     <div class="sect">Stock Movement</div><div class="list">${mv.length ? mv.slice(0, 50).map(m => `<div class="row" onclick="go('v/${m.v.id}')"><div class="m"><div class="t">${esc(VT[m.v.type].hi)} · ${esc(m.v.no)}</div><div class="s">${fd(m.v.date)} · ${esc(vParty(m.v))}</div></div><div class="rt a ${m.q < 0 ? 'rd' : 'gr'}">${m.q > 0 ? '+' : ''}${qf(m.q)}</div></div>`).join('') : emptyBox('📭', 'No movement yet', '')}</div>`;
@@ -1403,7 +1410,8 @@ function vVoucherForm(type, existing, q) {
       v = { ...base(), partyId: src.partyId, walkName: src.walkName || '', lines: clone(src.lines), notes: type === 'sale' ? (src.notes || '') : '', incl: !!src.incl, pos: src.pos || '' };
       if (src.ship) v.ship = clone(src.ship);
       if (src.type === 'quote') v.fromQuote = src.id;
-      v.lines.forEach(l => { delete l.orderId; delete l.oline; delete l.lid; }); // a copy never counts against an order
+      v.lines.forEach(l => { delete l.orderId; delete l.oline; delete l.lid; delete l.dcId; delete l.dline; }); // a copy never counts against an order or challan
+      if (isDc(type)) { v.purpose = src.purpose || 'approval'; v.notes = src.notes || ''; if (src.tr) v.tr = clone(src.tr); }
       if (isOrd(type)) { v.due = ''; v.notes = src.notes || ''; }
       if (NOTE_T.includes(type)) {
         v.refId = src.id; v.ref = src.type === 'purchase' ? (src.billNo || src.no) : src.no; v.refDate = src.date;
@@ -1416,9 +1424,22 @@ function vVoucherForm(type, existing, q) {
       const o = vch(q.order), I = ordInfo(o), gd0 = gdMulti() ? (gdList().some(g => g.id === F_GD) ? F_GD : gdList()[0].id) : null;
       v = { ...base(), partyId: o.partyId, incl: !!o.incl, pos: o.pos || '' };
       if (o.ship && type === 'sale') v.ship = clone(o.ship);
-      v.lines = I.lines.filter(x => x.pend > 1e-9).map(x => { const l = clone(x.l); ['taxable', 'tax', 'cessAmt', 'amount', 'c', 's', 'i', 'lid'].forEach(k => delete l[k]); l.qty = x.pend; l.orderId = o.id; l.oline = x.l.lid; if (gd0 && !l.svc) l.godown = gd0; return l; });
+      const onDc = o.type === 'so' ? dcOnOrder(o.id) : new Map(); // qty already sent on an open challan is invoiced from the challan
+      v.lines = I.lines.map(x => ({ x, q: r2(x.pend - (onDc.get(x.l.lid || x.l.itemId) || 0)) })).filter(y => y.q > 1e-9).map(({ x, q }) => { const l = clone(x.l); ['taxable', 'tax', 'cessAmt', 'amount', 'c', 's', 'i', 'lid'].forEach(k => delete l[k]); l.qty = q; l.orderId = o.id; l.oline = x.l.lid; if (gd0 && !l.svc) l.godown = gd0; return l; });
       v.no = nextNo(type, v.date);
-    } else { v = base(); v.no = nextNo(type, v.date); }
+    } else if (q.order && type === 'dc' && vch(q.order) && vch(q.order).type === 'so') { // Make Challan from a sales order: qty still pending on the order and not already on an open challan
+      const o = vch(q.order), I = ordInfo(o), onDc = dcOnOrder(o.id), gd0 = gdMulti() ? (gdList().some(g => g.id === F_GD) ? F_GD : gdList()[0].id) : null;
+      v = { ...base(), partyId: o.partyId, incl: !!o.incl, pos: o.pos || '', purpose: 'sale' };
+      if (o.ship) v.ship = clone(o.ship);
+      v.lines = I.lines.map(x => ({ x, q: r2(x.pend - (onDc.get(x.l.lid || x.l.itemId) || 0)) })).filter(y => y.q > 1e-9).map(({ x, q }) => { const l = clone(x.l); ['taxable', 'tax', 'cessAmt', 'amount', 'c', 's', 'i', 'lid'].forEach(k => delete l[k]); l.qty = q; l.orderId = o.id; l.oline = x.l.lid; if (gd0 && !l.svc) l.godown = gd0; return l; });
+      v.no = nextNo(type, v.date);
+    } else if (q.dc && type === 'sale' && vch(q.dc) && isDc(vch(q.dc).type)) { // Convert challan to invoice: pending qty, same godown / batch; lines keep dcId + dline
+      const d = vch(q.dc), I = dcInfo(d);
+      v = { ...base(), partyId: d.partyId, incl: !!d.incl, pos: d.pos || '' };
+      if (d.ship) v.ship = clone(d.ship); if (d.tr) v.tr = clone(d.tr);
+      v.lines = I.lines.filter(x => x.pend > 1e-9).map(x => { const l = clone(x.l); ['taxable', 'tax', 'cessAmt', 'amount', 'c', 's', 'i', 'lid'].forEach(k => delete l[k]); l.qty = x.pend; l.dcId = d.id; l.dline = x.l.lid; if (gdMulti() && !l.svc && !l.godown) l.godown = 'main'; return l; });
+      v.no = nextNo(type, v.date);
+    } else { v = base(); if (isDc(type)) v.purpose = 'approval'; v.no = nextNo(type, v.date); }
     F = { route, v, isNew: !existing, autoNo: !existing, open: {} };
   }
   drawVForm();
@@ -1463,8 +1484,8 @@ function drawVForm() {
       `${fIn(v, 'Name', 'ship.name')}${fIn(v, 'Address', 'ship.addr')}<div class="f2">${fIn(v, 'City', 'ship.city')}${fIn(v, 'PIN Code', 'ship.pin', { im: 'numeric', ml: 6 })}</div>
       ${fSel(v, 'State', 'ship.state', [['', '-- Same as party --'], ...STATES.map(([c, n]) => [c, `${c} - ${n}`])])}${gstCo ? fIn(v, 'GSTIN (optional)', 'ship.gstin', { ml: 15, up: 1 }) : ''}`);
   }
-  if (['sale', 'dn', 'sret', 'pret', 'quote'].includes(v.type)) {
-    const need = ewbNeed(v);
+  if (['sale', 'dn', 'sret', 'pret', 'quote', 'dc'].includes(v.type)) {
+    const need = ewbNeed(v) || dcEwbNeed(v);
     extra += det('tr', `Transport${gstCo ? ' / E-way Bill' : ''} ${need ? '<span class="tag w">E-way bill needed</span>' : ''}`,
       `${fSel(v, 'Mode', 'tr.mode', [['', '-- Select --'], ...TMODES])}<div class="f2">${fIn(v, 'Vehicle No', 'tr.vehNo', { up: 1, ph: 'MH04AB1234' })}${fIn(v, 'Distance (km)', 'tr.km', { t: 'n', im: 'numeric' })}</div>
       ${fIn(v, 'Transporter Name', 'tr.name')}${gstCo ? fIn(v, 'Transporter ID (GSTIN / TRANSIN)', 'tr.id', { ml: 15, up: 1 }) : ''}
@@ -1479,9 +1500,12 @@ function drawVForm() {
       `<div class="f2">${v.type === 'sale' || v.type === 'dn' ? fIn(v, 'TCS %', 'tcsRate', { t: 'n', im: 'decimal', id: 'vf_tcs' }) : ''}${fIn(v, v.type === 'purchase' ? 'TDS deducted by us (₹)' : 'TDS deducted by party (₹)', 'tds', { t: 'n', im: 'decimal', id: 'vf_tds' })}</div>${v.type === 'purchase' ? fSel(v, 'TDS section', 'tdsSec', [['', `Auto (${tdsSecOf(v)})`], ...TDS_SECS.slice(1)], { id: 'vf_tdsSec' }) : ''}`);
   }
   $('#main').innerHTML = `<div class="card">
-    <div class="f2"><div class="f"><label>${v.type === 'quote' ? 'Quotation No' : isOrd(v.type) ? 'Order No' : v.type === 'purchase' ? 'Entry No' : 'Number'}</label><input id="vf_no" value="${esc(v.no)}"></div><div class="f"><label>${isOrd(v.type) ? 'Order Date' : 'Date'}</label><input type="date" id="vf_date" value="${v.date}"></div></div>
+    <div class="f2"><div class="f"><label>${v.type === 'quote' ? 'Quotation No' : isOrd(v.type) ? 'Order No' : isDc(v.type) ? 'Challan No' : v.type === 'purchase' ? 'Entry No' : 'Number'}</label><input id="vf_no" value="${esc(v.no)}"></div><div class="f"><label>${isOrd(v.type) ? 'Order Date' : isDc(v.type) ? 'Challan Date' : 'Date'}</label><input type="date" id="vf_date" value="${v.date}"></div></div>
+    ${isDc(v.type) ? fSel(v, 'Purpose', 'purpose', DC_PURP.map(p => [p[0], p[1]]), { id: 'vf_purpose' }) + '<div class="mu" style="font-size:12px;margin:-4px 0 8px">A challan is not a sale: no accounts, no GST return. Goods show as "out on challan" until invoiced or returned.</div>' : ''}
+    ${isDc(v.type) && v.lines.some(l => l.orderId) ? `<div class="mu" id="vf_dcOrd" style="font-size:12.5px;margin-bottom:8px">Against order ${[...new Set(v.lines.filter(l => l.orderId).map(l => (vch(l.orderId) || {}).no || ''))].map(esc).join(', ')}</div>` : ''}
+    ${v.type === 'sale' && v.lines.some(l => l.dcId) ? `<div class="mu" id="vf_dcFrom" style="font-size:12.5px;margin-bottom:8px">Against challan ${[...new Set(v.lines.filter(l => l.dcId).map(l => (vch(l.dcId) || {}).no || ''))].map(esc).join(', ')} — pending qty filled in; stock is reduced once, by this invoice.</div>` : ''}
     ${isOrd(v.type) ? `<div class="f"><label>Expected delivery date</label><input type="date" id="vf_due" value="${esc(v.due || '')}"></div>` : ''}
-    ${!isOrd(v.type) && v.lines.some(l => l.orderId) ? `<div class="mu" id="vf_ordFrom" style="font-size:12.5px;margin-bottom:8px">Against order ${[...new Set(v.lines.filter(l => l.orderId).map(l => (vch(l.orderId) || {}).no || ''))].map(esc).join(', ')} — pending qty filled in; change as needed.</div>` : ''}
+    ${!isOrd(v.type) && !isDc(v.type) && v.lines.some(l => l.orderId) ? `<div class="mu" id="vf_ordFrom" style="font-size:12.5px;margin-bottom:8px">Against order ${[...new Set(v.lines.filter(l => l.orderId).map(l => (vch(l.orderId) || {}).no || ''))].map(esc).join(', ')} — pending qty filled in; change as needed.</div>` : ''}
     ${v.type === 'purchase' ? `<div class="f"><label>Supplier Bill No</label><input id="vf_billNo" value="${esc(v.billNo || '')}"></div>` : ''}
     <button class="pickbtn" id="vf_party">${pb}</button>
     ${p && walkOK ? '<button class="btn ghost sm" style="margin-top:8px" id="vf_walkbtn">Make it a Walk-in / Cash bill</button>' : ''}
@@ -1495,7 +1519,7 @@ function drawVForm() {
   ${payLbl ? `<div class="card"><h3>${payLbl}</h3>${isWalk ? '<p class="mu" style="margin:0 0 8px;font-size:13px">Walk-in bill: full amount is treated as paid.</p>' : `<div style="display:flex;gap:8px;margin-bottom:10px"><input class="inp" id="vf_paid" inputmode="decimal" placeholder="0.00" value="${num(v.paid) || ''}"><button class="btn ghost sm" style="min-height:46px" id="vf_full">Full</button></div>`}
     <div class="seg" id="vf_mode">${MODES.map(m => `<button type="button" data-v="${m}" class="${(v.mode || 'Cash') === m ? 'on' : ''}" onclick="segPick(this)">${m}</button>`).join('')}</div></div>` : ''}
   ${extra}
-  <div class="card"><div class="f" style="margin:0"><label>${isOrd(v.type) ? 'Narration' : 'Notes / Remarks'}</label><textarea id="vf_notes" placeholder="Delivery, terms...">${esc(v.notes || '')}</textarea></div>
+  <div class="card"><div class="f" style="margin:0"><label>${isOrd(v.type) || isDc(v.type) ? 'Narration' : 'Notes / Remarks'}</label><textarea id="vf_notes" placeholder="Delivery, terms...">${esc(v.notes || '')}</textarea></div>
   <label class="ck" style="margin-top:10px"><input type="checkbox" id="vf_noround" ${v.noRound ? 'checked' : ''}> <span>Do not round off</span></label></div>`;
   savebar(`<div class="tot">Total<b id="vf_total">${inr(v.total)}</b></div><button class="btn" id="vf_save">Save</button>`);
   updTotals();
@@ -1530,18 +1554,19 @@ function lineTag(l) { const v = F.v; if (!showTax(v)) return v.nonGst ? 'Non-GST
 function lineHTML(l, i) {
   const tg = lineTag(l);
   return `<div class="line" data-i="${i}"><div class="hd"><b>${esc(l.name)}${l.hsn ? `<span class="mu" style="font-weight:400;font-size:11.5px"> · ${l.svc ? 'SAC' : 'HSN'} ${esc(l.hsn)}</span>` : ''}</b>${tg ? `<span class="tag x">${tg}</span>` : ''}<button class="x" aria-label="Remove" data-rm="${i}">×</button></div>
-  ${l.orderId && vch(l.orderId) ? `<div class="mu ordl" style="font-size:11.5px;margin:-2px 0 4px">Against ${esc(vch(l.orderId).no)}</div>` : ''}
+  ${l.orderId && vch(l.orderId) ? `<div class="mu ordl" style="font-size:11.5px;margin:-2px 0 4px">Against ${esc(vch(l.orderId).no)}</div>` : ''}${l.dcId && vch(l.dcId) ? `<div class="mu dcl" style="font-size:11.5px;margin:-2px 0 4px">Against challan ${esc(vch(l.dcId).no)}</div>` : ''}
   <div class="f3"><div><div class="lb">Qty (${esc(l.unit)})</div><input data-k="qty" inputmode="decimal" value="${l.qty}"></div><div><div class="lb">Rate ₹</div><input data-k="rate" inputmode="decimal" value="${l.rate}"></div><div><div class="lb">Disc %</div><input data-k="disc" inputmode="decimal" value="${num(l.disc) || ''}" placeholder="0"></div></div>
   ${gdLine(l) ? `<div class="gdl" style="margin-top:6px"><div class="lb">Godown</div><select data-gd="1">${gdList().map(g => `<option value="${esc(g.id)}" ${g.id === (l.godown || 'main') ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>` : ''}
   ${batchLineHTML(l, i)}
   <div class="ft"><span class="lt">${lineFt(l)}</span><b class="la">${inr(l.amount)}</b></div></div>`;
 }
-function bLineKind(l) { const v = F && F.v; if (!v || l.svc || !isBatch(item(l.itemId))) return ''; const s = VT[v.type].stock; return s > 0 ? 'in' : s < 0 ? 'out' : ''; }
+function bLineKind(l) { const v = F && F.v; if (!v || l.svc || !isBatch(item(l.itemId))) return ''; const s = stkDir(v.type); return s > 0 ? 'in' : s < 0 ? 'out' : ''; }
 function vfGd(l) { return gdMulti() ? (l.godown || 'main') : null; }
 // qty of the same item + godown + batch taken by the other lines of this form
 function vfUsed(l, skip) { const m = new Map(), g = vfGd(l); F.v.lines.forEach((x, j) => { if (j === skip || x.itemId !== l.itemId || (g && vfGd(x) !== g)) return; const b = x.batch || ''; m.set(b, (m.get(b) || 0) + num(x.qty)); }); return m; }
-function vfPDate() { return F && F.v && F.v.type === 'sale' ? F.v.date : null; }
-function vfAvail(l) { return batchAvail(l.itemId, vfGd(l), F.isNew ? null : vch(F.v.id)); }
+function vfPDate() { return F && F.v && (F.v.type === 'sale' || F.v.type === 'dc') ? F.v.date : null; }
+function vfAvail(l) { const a = batchAvail(l.itemId, vfGd(l), F.isNew ? null : vch(F.v.id)); if (!isDc(F.v.type)) return a; // challan: batches already out on other open challans are not in hand
+  const out = dcOutMap(F.v.id), g = vfGd(l); return a.map(o => { let q = 0; out.forEach((x, k) => { const [iid, b, gd] = k.split('\u0001'); if (iid === l.itemId && b === (o.batch || '') && (!g || gd === g)) q += x; }); return { ...o, qty: r2(o.qty - q) }; }); }
 function batchLineHTML(l, i) {
   const k = bLineKind(l); if (!k) return '';
   if (k === 'in') {
@@ -1554,7 +1579,7 @@ function batchLineHTML(l, i) {
   if (!opts.some(o => o.batch === (l.batch || ''))) opts.push({ batch: l.batch || '', qty: 0 });
   return `<div class="bt" style="margin-top:6px"><div class="lb">Batch${gdMulti() ? ' (in ' + esc(gdName(vfGd(l))) + ')' : ''}</div><select data-bt="1">${opts.map(o => `<option value="${esc(o.batch)}" ${o.batch === (l.batch || '') ? 'selected' : ''}>${esc([batchLbl(o.batch), expTxt(o), qf(r2(o.qty - (used.get(o.batch) || 0))) + ' left', vfPDate() && o.exp && o.exp < vfPDate() ? 'EXPIRED' : ''].filter(Boolean).join(' · '))}</option>`).join('')}</select></div>`;
 }
-function gdLine(l) { return gdMulti() && F && VT[F.v.type].stock && !l.svc; }
+function gdLine(l) { return gdMulti() && F && stkDir(F.v.type) && !l.svc; }
 function lineFt(l) { return showTax(F.v) ? `Taxable ${inr(l.taxable)} + GST ${inr(l.tax)}${l.cessAmt ? ' + Cess ' + inr(l.cessAmt) : ''}` : `Amount ${inr(l.taxable)}`; }
 function bindLine(el) {
   const i = +el.dataset.i; const l = F.v.lines[i];
@@ -1566,8 +1591,8 @@ function bindLine(el) {
   const bs = $('select[data-bt]', el); if (bs) bs.onchange = () => { l.batch = bs.value; drawVForm(); };
 }
 function addLine(it) {
-  const v = F.v, gd = gdMulti() && VT[v.type].stock && it.type !== 'service' ? (gdList().some(g => g.id === F.gd) ? F.gd : gdList()[0].id) : null;
-  const bs = isBatch(it) ? VT[v.type].stock : 0; // batch items: a new line per batch (purchase) or the next FEFO batch (sale)
+  const v = F.v, gd = gdMulti() && stkDir(v.type) && it.type !== 'service' ? (gdList().some(g => g.id === F.gd) ? F.gd : gdList()[0].id) : null;
+  const bs = isBatch(it) ? stkDir(v.type) : 0; // batch items: a new line per batch (purchase) or the next FEFO batch (sale)
   let ex = gd || bs > 0 ? null : v.lines.find(l => l.itemId === it.id); // with godowns, a second line of the same item can come from another godown
   if (bs < 0) ex = v.lines.find((l, j) => { if (l.itemId !== it.id || (gd && (l.godown || 'main') !== gd)) return false; const o = vfAvail(l).find(x => x.batch === (l.batch || '')); return o && o.qty - (vfUsed(l, j).get(o.batch) || 0) - num(l.qty) >= 1 - 1e-9; }) || null;
   if (ex) { ex.qty = num(ex.qty) + 1; toast(`${it.name}: qty ${qf(ex.qty)}`); }
@@ -1596,6 +1621,7 @@ function updTotals() {
   ${num(v.tds) ? `<div><span class="mu">TDS deducted</span><span>-${inr(v.tds)}</span></div>` : ''}
   ${!NOPOST(v.type) && v.lines.length ? `<div><span class="mu">Balance Due</span><span class="${due > 0 ? 'rd' : 'gr'}">${inr(due)}</span></div>` : ''}
   ${notes.map(n => `<div class="mu" style="font-size:12px">${n}</div>`).join('')}
+  ${dcEwbNeed(v) ? `<div class="warnbox" id="vf_ewb">🚚 E-way bill needed: goods value ${inr(ewbVal(v))} is above ₹50,000. Fill the Transport details.</div>` : ''}
   ${ewbNeed(v) ? `<div class="warnbox" id="vf_ewb">🚚 E-way bill required: consignment value ${inr(ewbVal(v))} is above ₹50,000. Fill the Transport details.</div>` : ''}`;
   const tt = $('#vf_total'); if (tt) tt.textContent = inr(v.total);
 }
@@ -1640,7 +1666,7 @@ async function saveVoucher() {
   if ((v.type === 'cn' || v.type === 'dn') && !v.refId && !(v.ref || '').trim()) return toast('Select the original invoice');
   v.lines = v.lines.filter(l => num(l.qty) > 0);
   if (!v.lines.length) { drawVForm(); return toast('Add at least one item (qty > 0)'); }
-  if (gdMulti() && t.stock) v.lines.forEach(l => { if (!l.svc && !l.godown) l.godown = 'main'; });
+  if (gdMulti() && stkDir(v.type)) v.lines.forEach(l => { if (!l.svc && !l.godown) l.godown = 'main'; });
   for (const l of v.lines) { const k = bLineKind(l); if (!k) continue; const it = item(l.itemId);
     if (k === 'in') { l.batch = String(l.batch || '').trim(); if (!l.batch) { drawVForm(); return toast(`Enter the batch no for ${it.name}`); } if (l.mfg && l.exp && l.exp < l.mfg) return toast(`${it.name}: expiry date is before the manufacturing date`); if (!l.mfg) delete l.mfg; if (!l.exp) delete l.exp; }
     else { if (l.batch === undefined) l.batch = fefoPick(vfAvail(l), vfUsed(l, v.lines.indexOf(l)), vfPDate()); delete l.mfg; delete l.exp; } }
@@ -1652,6 +1678,10 @@ async function saveVoucher() {
   if (!v.partyId && ['sale', 'sret', 'cn', 'dn'].includes(v.type)) v.paid = v.total;
   if (NOPOST(v.type)) v.paid = 0;
   if (isOrd(v.type)) { if (v.due && v.due < v.date) return toast('Expected delivery date is before the order date'); v.lines.forEach(l => { if (!l.lid) l.lid = uid(); }); ['tds', 'tcsRate', 'rcm', 'tr', 'ewbNo'].forEach(k => delete v[k]); }
+  if (isDc(v.type)) { if (!DC_PURP.some(p => p[0] === v.purpose)) v.purpose = 'approval'; v.lines.forEach(l => { if (!l.lid) l.lid = uid(); }); ['tds', 'tcsRate', 'rcm', 'nonGst', 'ngKind'].forEach(k => delete v[k]);
+    const old = F.isNew ? null : vch(v.id); if (old) { const I = dcInfo(old); if (I.inv > 1e-9 && v.lines.some(l => { const x = I.lines.find(y => y.l.lid === l.lid); return x && num(l.qty) + 1e-9 < x.inv + x.ret; })) return toast('Qty cannot be less than what is already invoiced / returned on this challan');
+      if (I.lines.some(x => (x.inv > 1e-9 || x.ret > 1e-9) && !v.lines.some(l => l.lid === x.l.lid))) return toast('A line already invoiced / returned cannot be removed'); }
+    if (!(await dcStockWarn(v))) return; }
   v.paid = Math.max(0, Math.min(num(v.paid), v.total)); if (!v.mode) v.mode = 'Cash';
   let expOv = '';
   if (v.type === 'sale') { const ex = expiredLines(v); if (ex.length) {
@@ -1700,7 +1730,8 @@ function ordViewCard(o) {
     <div class="kv"><span>Pending value (before GST)</span><b id="ordPendVal">${inr(I.pendVal)}</b></div>
     <div class="tblw" style="margin-top:8px"><table class="t" id="ordLines"><thead><tr><th style="text-align:left">Item</th><th class="n">Ordered</th><th class="n">${bt === 'sale' ? 'Billed' : 'Received'}</th><th class="n">Pending</th></tr></thead><tbody>${I.lines.map(x => `<tr><td>${esc(x.l.name)}</td><td class="n">${qf(x.ord)}</td><td class="n">${qf(x.billed)}</td><td class="n"><b>${qf(x.pend)}</b> ${esc(x.l.unit || '')}</td></tr>`).join('')}</tbody></table></div>
     ${bills.length ? `<div class="mu" style="font-size:12.5px;margin-top:8px" id="ordBills">Bills: ${bills.map(b => `<a href="#/v/${b.id}">${esc(b.no)}</a> (${fd(b.date)})`).join(', ')}</div>` : ''}
-    <div class="btns" style="margin-top:10px">${I.live && canV(bt) ? `<button class="btn ok" id="ordConv" onclick="go('new/${bt}?order=${o.id}')">⚡ Convert to ${bt === 'sale' ? 'Sales Invoice' : 'Purchase Bill'}</button>` : ''}
+    ${o.type === 'so' && dcForOrder(o.id).length ? `<div class="mu" style="font-size:12.5px;margin-top:6px" id="ordDcs">Challans: ${dcForOrder(o.id).map(d => `<a href="#/v/${d.id}">${esc(d.no)}</a> (${dcInfo(d).status})`).join(', ')}</div>` : ''}
+    <div class="btns" style="margin-top:10px">${I.live && canV(bt) ? `<button class="btn ok" id="ordConv" onclick="go('new/${bt}?order=${o.id}')">⚡ Convert to ${bt === 'sale' ? 'Sales Invoice' : 'Purchase Bill'}</button>` : ''}${I.live && o.type === 'so' && canV('dc') ? `<button class="btn sec" id="ordDc" onclick="go('new/dc?order=${o.id}')">🚚 Make Challan</button>` : ''}
     ${canV(o.type) ? (I.live ? `<button class="btn ghost sm" id="ordClose" onclick="ordSetStat('${o.id}','closed')">✔ Close (mark done)</button><button class="btn dan sm" id="ordCancel" onclick="ordSetStat('${o.id}','cancelled')">✖ Cancel order</button>` : (o.ostat ? `<button class="btn ghost sm" id="ordReopen" onclick="ordSetStat('${o.id}','')">↺ Reopen</button>` : '')) : ''}</div></div>`;
 }
 async function ordSetStat(id, st) {
@@ -1724,9 +1755,9 @@ function ordPendItems(withPo) {
 let ORDT = 'so', ORDS = 'open';
 function vOrders(q) {
   const seePo = canSeeV({ type: 'po' });
-  if (q.t) ORDT = q.t; if (q.s) ORDS = q.s; if (ORDT === 'po' && !seePo) ORDT = 'so';
+  if (q.t) ORDT = q.t; if (q.s) ORDS = q.s; if (q.ds) DCS = q.ds; if (ORDT === 'po' && !seePo) ORDT = 'so';
   hdr('Orders', { back: true });
-  const tabs = [['so', 'Sales Orders'], ...(seePo ? [['po', 'Purchase Orders']] : []), ['items', 'Pending by item']];
+  const tabs = [['so', 'Sales Orders'], ...(seePo ? [['po', 'Purchase Orders']] : []), ['dc', 'Challans'], ['items', 'Pending by item']];
   let h = `<div class="chips" id="ordTabs">${tabs.map(([k, l]) => `<button class="chip ${k === ORDT ? 'on' : ''}" data-ot="${k}" onclick="go('orders?t=${k}')">${l}</button>`).join('')}</div>`;
   if (ORDT === 'items') {
     const C = compute(), rows = ordPendItems(seePo);
@@ -1737,6 +1768,7 @@ function vOrders(q) {
     const cb = $('#ordCsv'); if (cb) cb.onclick = () => { download('Pending_orders_by_item.csv', toCSV([['Item', 'Unit', 'To deliver', 'Value to deliver', ...(seePo ? ['To receive', 'Value to receive'] : []), 'In stock', 'Orders'], ...rows.map(r => [r.name, r.unit, r.del, r.delV, ...(seePo ? [r.rec, r.recV] : []), r2(C.stock.get(r.itemId) || 0), [...r.n].join(' ')])]), 'text/csv'); toast('CSV downloaded'); };
     return;
   }
+  if (ORDT === 'dc') { $('#main').innerHTML = h + dcListHTML(); if (canV('dc')) { fabBtn(() => go('new/dc')); $('#fab').style.bottom = 'calc(16px + env(safe-area-inset-bottom))'; } const cb = $('#dcCsv'); if (cb) cb.onclick = dcOutCsv; return; }
   const all = S.vouchers.filter(v => v.type === ORDT).sort(vSort), list = ORDS === 'open' ? all.filter(o => ordInfo(o).live) : all;
   const pv = r2(list.reduce((s, o) => s + ordInfo(o).pendVal, 0)), pq = r2(list.reduce((s, o) => s + ordInfo(o).pend, 0));
   h += `<div class="chips" id="ordFilt">${[['open', 'Open'], ['all', 'All']].map(([k, l]) => `<button class="chip ${k === ORDS ? 'on' : ''}" data-os="${k}" onclick="go('orders?t=${ORDT}&s=${k}')">${l}</button>`).join('')}</div>
@@ -1745,6 +1777,108 @@ function vOrders(q) {
   $('#main').innerHTML = h;
   if (canV(ORDT)) { fabBtn(() => go('new/' + ORDT)); $('#fab').style.bottom = 'calc(16px + env(safe-area-inset-bottom))'; }
 }
+
+/* ================= Delivery Challans (D2b) =================
+   A challan is a non-stock document (VT stock 0, party 0, postings() []): book stock, ledgers and GST returns never see it.
+   compute()/stockAsOf() count stock only from VT.stock, so a challan cannot reduce stock without either editing them or
+   rewriting the challan when it is invoiced; instead the qty still out (challan qty − invoiced − returned) shows as
+   "Goods out on challan", and In hand = book stock − out on challan. The invoice made from it reduces stock once. */
+const DC_TAG = { Open: 'w', 'Partly invoiced': '', Invoiced: 'g', Returned: 'x', Cancelled: 'r' };
+const dcEwbNeed = v => isDc(v.type) && isGstCo() && ewbVal(v) > EWB_LIMIT;
+function dcInfo(d) {
+  const inv = new Map(), bills = new Set(), ret = new Map(), dl = d.lines || [];
+  for (const v of [...S.vouchers, ...S.pend]) {
+    if (v.type !== 'sale' || v.appr === 'rejected') continue;
+    for (const l of v.lines || []) { if (l.dcId !== d.id) continue; bills.add(v.id);
+      const m = dl.find(x => x.lid && x.lid === l.dline) || dl.find(x => x.itemId === l.itemId); if (m) { const k = m.lid || m.itemId; inv.set(k, (inv.get(k) || 0) + num(l.qty)); } }
+  }
+  (d.rets || []).forEach(r => Object.keys(r.qty || {}).forEach(k => ret.set(k, (ret.get(k) || 0) + num(r.qty[k]))));
+  const lines = dl.map(l => { const k = l.lid || l.itemId, q = num(l.qty), iq = r2(inv.get(k) || 0), rq = r2(ret.get(k) || 0), pend = r2(Math.max(0, q - iq - rq)), pu = q ? num(l.taxable) / q : 0; return { l, qty: q, inv: iq, ret: rq, pend, pendVal: r2(pend * pu) }; });
+  const sum = k => r2(lines.reduce((s, x) => s + x[k], 0));
+  const I = { lines, qty: sum('qty'), inv: sum('inv'), ret: sum('ret'), pend: sum('pend'), pendVal: sum('pendVal'), bills: [...bills] };
+  I.status = d.ostat === 'cancelled' ? 'Cancelled' : I.pend > 1e-9 ? (I.inv > 1e-9 ? 'Partly invoiced' : 'Open') : I.inv > 1e-9 ? 'Invoiced' : I.ret > 1e-9 ? 'Returned' : 'Invoiced';
+  I.live = I.status === 'Open' || I.status === 'Partly invoiced';
+  if (!I.live) { I.lines.forEach(x => { x.pend = 0; x.pendVal = 0; }); I.pend = 0; I.pendVal = 0; }
+  return I;
+}
+const dcForOrder = oid => S.vouchers.filter(v => isDc(v.type) && (v.lines || []).some(l => l.orderId === oid)).sort((a, b) => a.date.localeCompare(b.date));
+// order line (lid or itemId) -> qty still out on open challans made against that order
+function dcOnOrder(oid) { const m = new Map(); dcForOrder(oid).forEach(d => dcInfo(d).lines.forEach(x => { if (x.l.orderId !== oid || x.pend <= 1e-9) return; const k = x.l.oline || x.l.itemId; m.set(k, r2((m.get(k) || 0) + x.pend)); })); return m; }
+// itemId \u0001 batch \u0001 godown -> qty out on open challans (skip = challan being edited)
+function dcOutMap(skip, date) { const m = new Map(); S.vouchers.forEach(d => { if (!isDc(d.type) || d.id === skip || (date && d.date > date)) return; dcInfo(d).lines.forEach(x => { if (x.pend <= 1e-9 || x.l.svc) return; const k = x.l.itemId + '\u0001' + (x.l.batch || '') + '\u0001' + (x.l.godown || 'main'); m.set(k, r2((m.get(k) || 0) + x.pend)); }); }); return m; }
+function dcOutItem(itemId, skip) { let q = 0; dcOutMap(skip).forEach((x, k) => { if (k.split('\u0001')[0] === itemId) q += x; }); return r2(q); }
+function dcOutRows(date) {
+  const rows = [];
+  S.vouchers.filter(d => isDc(d.type) && (!date || d.date <= date)).sort((a, b) => a.date.localeCompare(b.date) || String(a.no).localeCompare(String(b.no), undefined, { numeric: true })).forEach(d => dcInfo(d).lines.forEach(x => {
+    if (x.pend <= 1e-9 || x.l.svc) return; rows.push({ id: d.id, date: d.date, no: d.no, party: vParty(d), purpose: dcPurp(d)[1], itemId: x.l.itemId, name: x.l.name, godown: x.l.godown || 'main', batch: x.l.batch, qty: x.pend, unit: x.l.unit || '', val: x.pendVal }); }));
+  return rows;
+}
+// challan save: warn when qty is more than in hand (book stock − already out on other challans)
+async function dcStockWarn(v) {
+  const C = compute(), need = new Map(), short = [];
+  v.lines.forEach(l => { if (!l.svc) need.set(l.itemId, (need.get(l.itemId) || 0) + num(l.qty)); });
+  need.forEach((q, id) => { const it = item(id); if (!it || it.type === 'service') return; const hand = r2((C.stock.get(id) || 0) - dcOutItem(id, v.id)); if (q > hand + 1e-9) short.push(`${esc(it.name)} (in hand: ${qf(hand)}, on challan: ${qf(q)})`); });
+  if (short.length && !(await ask(`Low stock in hand:<br><br>${short.join('<br>')}<br><br>Save the challan anyway?`, { ok: 'Yes, Save', cancel: 'Cancel' }))) return false;
+  const bl = v.lines.filter(l => bLineKind(l) === 'out'); if (!bl.length) return true;
+  const sh2 = []; const agg = new Map(); bl.forEach(l => { const g = gdMulti() ? (l.godown || 'main') : null, k = l.itemId + '\u0001' + (l.batch || '') + '\u0001' + (g || ''); const o = agg.get(k) || { l, g, q: 0 }; o.q += num(l.qty); agg.set(k, o); });
+  agg.forEach(o => { const a = vfAvail(o.l).find(x => x.batch === (o.l.batch || '')), have = a ? a.qty : 0; if (o.q > have + 1e-9) sh2.push(`${esc(o.l.name)} — batch ${esc(batchLbl(o.l.batch || ''))}${o.g ? ' in ' + esc(gdName(o.g)) : ''} (in hand: ${qf(have)}, on challan: ${qf(o.q)})`); });
+  if (!sh2.length) return true;
+  return ask(`Low stock in batch:<br><br>${sh2.join('<br>')}<br><br>Save the challan anyway?`, { ok: 'Yes, Save', cancel: 'Cancel' });
+}
+function dcViewCard(d) {
+  const I = dcInfo(d), bills = I.bills.map(id => vch(id)).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date)), tr = d.tr || {}, retOk = I.live && (d.purpose === 'approval' || d.purpose === 'job') && canV('dc');
+  const ewbOver = dcEwbNeed(d);
+  return `<div class="card" id="dcCard"><div class="kv"><span>Status</span><span><span class="tag ${DC_TAG[I.status]}" id="dcStatus">${I.status}</span></span></div>
+    <div class="kv"><span>Purpose</span><b id="dcPurpose">${esc(dcPurp(d)[1])}</b></div>
+    ${tr.vehNo || tr.name || tr.km ? `<div class="kv"><span>Transport</span><span>${esc([tr.vehNo, tr.name, tr.km ? qf(tr.km) + ' km' : ''].filter(Boolean).join(' · '))}</span></div>` : ''}
+    <div class="kv"><span>Pending value (before GST)</span><b id="dcPendVal">${inr(I.pendVal)}</b></div>
+    <div class="tblw" style="margin-top:8px"><table class="t" id="dcLines"><thead><tr><th style="text-align:left">Item</th><th class="n">Sent</th><th class="n">Invoiced</th><th class="n">Returned</th><th class="n">Pending</th></tr></thead><tbody>${I.lines.map(x => `<tr><td>${esc(x.l.name)}${x.l.godown && gdMulti() ? `<div class="mu" style="font-size:11px">${esc(gdName(x.l.godown))}${x.l.batch !== undefined ? ' · ' + esc(batchLbl(x.l.batch)) : ''}</div>` : x.l.batch !== undefined ? `<div class="mu" style="font-size:11px">${esc(batchLbl(x.l.batch))}</div>` : ''}</td><td class="n">${qf(x.qty)}</td><td class="n">${qf(x.inv)}</td><td class="n">${qf(x.ret)}</td><td class="n"><b>${qf(x.pend)}</b> ${esc(x.l.unit || '')}</td></tr>`).join('')}</tbody></table></div>
+    ${bills.length ? `<div class="mu" style="font-size:12.5px;margin-top:8px" id="dcBills">Invoices: ${bills.map(b => `<a href="#/v/${b.id}">${esc(b.no)}</a> (${fd(b.date)})`).join(', ')}</div>` : ''}
+    ${(d.rets || []).length ? `<div class="mu" style="font-size:12.5px;margin-top:6px" id="dcRets">Returned: ${(d.rets || []).map(r => `${fd(r.date)} (${qf(Object.values(r.qty || {}).reduce((s, q) => s + num(q), 0))} qty)${r.note ? ' — ' + esc(r.note) : ''}`).join(', ')}</div>` : ''}
+    ${isGstCo() ? `<div class="kv" style="margin-top:8px"><span>E-way Bill</span>${d.ewbNo ? `<b class="gr">${esc(d.ewbNo)}</b>` : ewbOver ? '<span class="tag w" id="dcEwbFlag">Required (over ₹50,000)</span>' : '<span class="mu">Optional (value up to ₹50,000)</span>'}</div>` : ''}
+    <div class="btns" style="margin-top:10px">${I.live && canV('sale') ? `<button class="btn ok" id="dcConv" onclick="go('new/sale?dc=${d.id}')">⚡ Convert to Invoice</button>` : ''}${isGstCo() ? `<button class="btn sec sm" id="dcEwbJson" onclick="dcEwb('${d.id}')">⬇ E-way Bill JSON</button>` : ''}
+    ${retOk ? `<button class="btn ghost sm" id="dcRet" onclick="dcRetSheet('${d.id}')">↩ Goods returned</button>` : ''}
+    ${canV('dc') ? (I.live ? `<button class="btn dan sm" id="dcCancel" onclick="dcSetStat('${d.id}','cancelled')">✖ Cancel challan</button>` : (d.ostat ? `<button class="btn ghost sm" id="dcReopen" onclick="dcSetStat('${d.id}','')">↺ Reopen</button>` : '')) : ''}</div></div>`;
+}
+function dcEwb(id) { const d = vch(id); if (!d) return; if (dcEwbNeed(d)) toast(`Value ${inr(ewbVal(d))} is above ₹50,000 — e-way bill is required`); setTimeout(() => ewbJson(id), dcEwbNeed(d) ? 400 : 0); }
+async function dcSetStat(id, st) {
+  const d = vch(id); if (!d || !canV('dc')) return denyToast();
+  const I = dcInfo(d);
+  if (!(await ask(st ? `Cancel ${esc(d.no)}? Pending qty ${qf(I.pend)} will no longer show as out on challan.` : `Reopen ${esc(d.no)}?`, { ok: st ? 'Cancel challan' : 'Reopen', cancel: 'Back', danger: !!st }))) return;
+  const n = clone(d); if (st) { n.ostat = st; n.ostatAt = Date.now(); } else { delete n.ostat; delete n.ostatAt; }
+  await saveRec('vouchers', n);
+  await audLog(st ? 'Cancel challan' : 'Reopen challan', 'vouchers', n, st ? `Status ${I.status} → Cancelled; pending qty ${qf(I.pend)}, value ${inr(I.pendVal)}` : `Status Cancelled → ${dcInfo(n).status}`);
+  toast(st ? `${d.no} cancelled` : `${d.no} reopened`); vView(id); applyRole();
+}
+function dcRetSheet(id) {
+  const d = vch(id), I = dcInfo(d); if (!d || !canV('dc')) return denyToast();
+  const ls = I.lines.filter(x => x.pend > 1e-9);
+  sheet(`Goods returned — ${esc(d.no)}`, `<p class="mu" style="margin:0 0 10px;font-size:13px">Enter the qty that came back. It stops showing as out on challan (book stock never left).</p>
+    <div class="f"><label>Return date</label><input type="date" id="dr_date" value="${today()}"></div>
+    ${ls.map(x => `<div class="f"><label>${esc(x.l.name)} — pending ${qf(x.pend)} ${esc(x.l.unit || '')}</label><input inputmode="decimal" data-rl="${esc(x.l.lid || x.l.itemId)}" data-max="${x.pend}" value="${x.pend}"></div>`).join('')}
+    <div class="f"><label>Note (optional)</label><input id="dr_note" placeholder="e.g. not approved / job work done"></div><div id="dr_err" class="rd" style="font-size:13px"></div>`, `<button class="btn full" id="dr_save">Save return</button>`);
+  $('#dr_save').onclick = async () => {
+    const dt = $('#dr_date').value, q = {}; let tot = 0, bad = '';
+    if (!dt) bad = 'Select the return date'; else if (dt < d.date) bad = 'Return date is before the challan date';
+    $$('[data-rl]').forEach(el => { const n = num(el.value); if (n < 0 || n > num(el.dataset.max) + 1e-9) bad = bad || `Qty cannot be more than pending (${qf(num(el.dataset.max))})`; if (n > 0) { q[el.dataset.rl] = r2(n); tot += n; } });
+    if (!bad && tot <= 0) bad = 'Enter a returned qty';
+    if (bad) { $('#dr_err').textContent = bad; return; }
+    const n = clone(d); n.rets = [...(n.rets || []), { id: uid(), date: dt, qty: q, note: $('#dr_note').value.trim() }];
+    OVCB = null; closeOv(); await saveRec('vouchers', n);
+    await audLog('Goods returned', 'vouchers', n, `${qf(r2(tot))} qty returned on ${fd(dt)}: ${Object.keys(q).map(k => { const l = (n.lines || []).find(x => (x.lid || x.itemId) === k); return (l ? l.name : '?') + ' ' + qf(q[k]); }).join(', ')}; status ${dcInfo(n).status}`);
+    toast(`Goods returned on ${d.no} ✓`); vView(id); applyRole();
+  };
+}
+let DCS = 'open';
+function dcListHTML() {
+  const all = S.vouchers.filter(v => isDc(v.type)).sort(vSort), list = DCS === 'open' ? all.filter(d => dcInfo(d).live) : all;
+  const pv = r2(list.reduce((s, d) => s + dcInfo(d).pendVal, 0)), pq = r2(list.reduce((s, d) => s + dcInfo(d).pend, 0));
+  return `<div class="chips" id="dcFilt">${[['open', 'Open'], ['all', 'All']].map(([k, l]) => `<button class="chip ${k === DCS ? 'on' : ''}" data-ds="${k}" onclick="DCS='${k}';go('orders?t=dc&ds=${k}')">${l}</button>`).join('')}</div>
+  <div class="mu" style="margin:0 4px 8px;font-size:13px" id="dcSum">${list.length} challan${list.length === 1 ? '' : 's'} · Out on challan ${qf(pq)} qty · Value ${inr(pv)} (before GST)</div>
+  <div class="list" id="dcList">${list.length ? list.map(d => { const I = dcInfo(d); return `<div class="row" data-did="${d.id}" onclick="go('v/${d.id}')"><div class="av" style="font-size:11px">${esc((d.no || '').slice(0, 4))}</div><div class="m"><div class="t">${esc(vParty(d))} <span class="tag x">${esc(d.no)}</span></div><div class="s">${fd(d.date)} · ${esc(dcPurp(d)[1])}${I.live ? ` · Pending ${qf(I.pend)} qty` : ''}</div></div><div class="rt"><div class="a">${inr(I.live ? I.pendVal : d.total)}</div><span class="tag ${DC_TAG[I.status]} ost">${I.status}</span></div></div>`; }).join('') : emptyBox('🚚', DCS === 'open' ? 'No open challans' : 'No delivery challans yet', '', canV('dc') ? `<button class="btn" onclick="go('new/dc')">+ Delivery Challan</button>` : '')}</div>
+  ${dcOutRows().length ? `<div class="btns"><button class="btn ghost sm" onclick="go('r/dcout')">Goods out on Challan report</button><button class="btn sec sm" id="dcCsv">⬇ CSV</button></div>` : ''}`;
+}
+function dcOutCsv() { const rows = dcOutRows(); download('Goods_out_on_challan.csv', toCSV([['Date', 'Challan', 'Party', 'Purpose', 'Item', 'Godown', 'Batch', 'Qty out', 'Unit', 'Value'], ...rows.map(r => [fd(r.date), r.no, r.party, r.purpose, r.name, gdName(r.godown), r.batch === undefined ? '' : batchLbl(r.batch), r.qty, r.unit, r.val])]), 'text/csv'); toast('CSV downloaded'); }
 
 /* ================= Voucher view / invoice ================= */
 const COPIES = [['o', 'Original for Recipient'], ['d', 'Duplicate for Transporter'], ['t', 'Triplicate for Supplier']];
@@ -1759,18 +1893,19 @@ function docTitle(v) {
     return 'Tax Invoice';
   }
   if (m === 'nongst' && (v.type === 'sret' || v.type === 'cn')) return v.type === 'sret' ? 'Sales Return Note' : 'Credit Note';
-  return { purchase: 'Purchase Bill', sret: 'Credit Note (Sales Return)', pret: 'Debit Note (Purchase Return)', cn: 'Credit Note', dn: 'Debit Note', quote: 'Quotation / Estimate', so: 'Sales Order', po: 'Purchase Order' }[v.type];
+  return { purchase: 'Purchase Bill', sret: 'Credit Note (Sales Return)', pret: 'Debit Note (Purchase Return)', cn: 'Credit Note', dn: 'Debit Note', quote: 'Quotation / Estimate', so: 'Sales Order', po: 'Purchase Order', dc: 'Delivery Challan' }[v.type];
 }
 function partyBox(lbl, name, addr, gstin, st, extra) {
   return `<div><b>${lbl}:</b><br><b style="font-size:13px">${esc(name)}</b><br>${addr ? `<div style="white-space:pre-line">${esc(addr)}</div>` : ''}${gstin ? 'GSTIN: <b>' + esc(gstin) + '</b><br>' : ''}${st ? 'State: ' + esc(stateName(st)) + '<br>' : ''}${extra || ''}</div>`;
 }
 function invoiceHTML(v, copy) {
   const c = co(), p = v.partyId && party(v.partyId), title = docTitle(v), st = showTax(v), m = vMode(v), out = SALES_SIDE(v.type);
-  const toLbl = v.type === 'purchase' || v.type === 'pret' || v.type === 'po' ? 'Supplier' : v.type === 'so' ? 'Customer' : 'Bill To';
+  const toLbl = v.type === 'purchase' || v.type === 'pret' || v.type === 'po' ? 'Supplier' : v.type === 'so' ? 'Customer' : v.type === 'dc' ? 'Consignee' : 'Bill To';
   const anyCess = v.lines.some(l => num(l.cessAmt));
   const tr = v.tr || {}, sh = v.ship || {};
   const meta = [['No', `<b>${esc(v.no)}</b>`], ['Date', `<b>${fd(v.date)}</b>`]];
   if (isOrd(v.type) && v.due) meta.push(['Expected delivery', `<b>${fd(v.due)}</b>`]);
+  if (isDc(v.type)) meta.push(['Purpose', `<b>${esc(dcPurp(v)[1])}</b>`]);
   if (!NOPOST(v.type) && st) meta.push(['Place of Supply', esc(stateName(v.posC || vPos(v)))]);
   if (!NOPOST(v.type) && isGstCo() && out && st) meta.push(['Reverse Charge', v.rcm ? 'Yes' : 'No']);
   if (v.billNo) meta.push(['Supplier Bill', esc(v.billNo)]);
@@ -1792,6 +1927,7 @@ function invoiceHTML(v, copy) {
   if (v.exp === 'WOPAY') decl.push(`Supply meant for export under LUT${c.lutNo ? ' No. ' + esc(c.lutNo) : ''}${c.lutDate ? ' dated ' + fd(c.lutDate) : ''} without payment of IGST.`);
   if (v.exp === 'WPAY') decl.push('Supply meant for export on payment of IGST.');
   if (v.rcm) decl.push('Tax is payable on reverse charge basis. Tax amounts shown are payable by the recipient.');
+  if (isDc(v.type)) decl.push({ approval: 'Goods sent on approval. This is not a sale; a tax invoice will be issued if the goods are accepted.', job: 'Goods sent for job work, to be returned after processing. This is not a sale.', sale: 'Goods sent ahead of the tax invoice, which will follow.', branch: 'Goods moved to our own branch / godown. This is not a sale.', other: 'This delivery challan is not a tax invoice.' }[dcPurp(v)[0]], 'Values shown are for transport / e-way bill purposes only.');
   const cols = st ? `<th>#</th><th>Description</th><th>HSN/SAC</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Disc%</th><th class="n">Taxable</th><th class="n">GST%</th>${anyCess ? '<th class="n">Cess</th>' : ''}<th class="n">Tax</th><th class="n">Amount</th>`
     : `<th>#</th><th>Description</th><th>HSN/SAC</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Disc%</th><th class="n">Amount</th>`;
   const rowsH = v.lines.map((l, i) => st ? `<tr><td>${i + 1}</td><td>${esc(l.name)}${invBatch(l)}</td><td>${esc(l.hsn)}</td><td class="n">${qf(l.qty)} ${esc(l.unit)}</td><td class="n">${nfa(l.rate)}</td><td class="n">${num(l.disc) ? num(l.disc) : ''}</td><td class="n">${nfa(l.taxable)}</td><td class="n">${num(l.gst)}</td>${anyCess ? `<td class="n">${num(l.cessAmt) ? nfa(l.cessAmt) : ''}</td>` : ''}<td class="n">${nfa(l.tax)}</td><td class="n">${nfa(l.amount)}</td></tr>`
@@ -1809,11 +1945,11 @@ function invoiceHTML(v, copy) {
   <table><thead><tr>${cols}</tr></thead><tbody>${rowsH}${totRow}</tbody></table>
   <div class="bt"><div><b>Amount in words:</b><br>${inWords(v.total)}${st && taxT && !v.rcm ? `<br><span class="mu">Tax amount: ${inWords(taxT)}</span>` : ''}<br><br>${brk}
   ${decl.length ? `<div class="decl">${decl.map(d => `<div>${d}</div>`).join('')}</div>` : ''}
-  ${c.bank && v.type !== 'purchase' && v.type !== 'po' ? `<br><b>Bank Details:</b><div style="white-space:pre-line">${esc(c.bank)}</div>` : ''}
+  ${c.bank && v.type !== 'purchase' && v.type !== 'po' && v.type !== 'dc' ? `<br><b>Bank Details:</b><div style="white-space:pre-line">${esc(c.bank)}</div>` : ''}
   ${v.notes ? `<br><b>Notes:</b><div style="white-space:pre-line">${esc(v.notes)}</div>` : ''}
   ${c.terms && (v.type === 'sale' || v.type === 'quote' || v.type === 'so') ? `<br><b>Terms & Conditions:</b><div style="white-space:pre-line">${esc(c.terms)}</div>` : ''}</div>
-  <div style="max-width:270px"><table><tbody><tr><td>${v.incl ? 'Sub Total (incl. GST)' : 'Sub Total'}</td><td class="n">${nfa(v.gross)}</td></tr>${v.discount ? `<tr><td>Discount</td><td class="n">-${nfa(v.discount)}</td></tr>` : ''}${st ? `<tr><td>Taxable Value</td><td class="n">${nfa(v.taxable)}</td></tr>${v.inter ? `<tr><td>IGST</td><td class="n">${nfa(v.igst)}</td></tr>` : `<tr><td>CGST</td><td class="n">${nfa(v.cgst)}</td></tr><tr><td>SGST</td><td class="n">${nfa(v.sgst)}</td></tr>`}${num(v.cess) ? `<tr><td>Cess</td><td class="n">${nfa(v.cess)}</td></tr>` : ''}${v.rcm ? `<tr><td colspan="2" class="mu">Tax ₹${nfa(taxT)} payable by recipient (RCM)</td></tr>` : ''}` : ''}${num(v.tcs) ? `<tr><td>TCS @ ${num(v.tcsRate)}%</td><td class="n">${nfa(v.tcs)}</td></tr>` : ''}<tr><td>Round Off</td><td class="n">${nfa(v.roundOff)}</td></tr><tr><th>Grand Total</th><th class="n" style="font-size:13px">₹${nfa(v.total)}</th></tr>${v.type !== 'quote' && (num(v.paid) || num(v.tds)) ? `${num(v.paid) ? `<tr><td>Paid (${esc(v.mode || 'Cash')})</td><td class="n">${nfa(v.paid)}</td></tr>` : ''}${num(v.tds) ? `<tr><td>TDS deducted</td><td class="n">${nfa(v.tds)}</td></tr>` : ''}<tr><td><b>Balance</b></td><td class="n"><b>₹${nfa(due)}</b></td></tr>` : ''}</tbody></table>
-  <div class="sig">For <b>${esc(c.name)}</b><br><br><br><br>${c.signatory ? esc(c.signatory) + '<br>' : ''}Authorised Signatory</div></div></div>
+  <div style="max-width:270px"><table><tbody><tr><td>${v.incl ? 'Sub Total (incl. GST)' : 'Sub Total'}</td><td class="n">${nfa(v.gross)}</td></tr>${v.discount ? `<tr><td>Discount</td><td class="n">-${nfa(v.discount)}</td></tr>` : ''}${st ? `<tr><td>Taxable Value</td><td class="n">${nfa(v.taxable)}</td></tr>${v.inter ? `<tr><td>IGST</td><td class="n">${nfa(v.igst)}</td></tr>` : `<tr><td>CGST</td><td class="n">${nfa(v.cgst)}</td></tr><tr><td>SGST</td><td class="n">${nfa(v.sgst)}</td></tr>`}${num(v.cess) ? `<tr><td>Cess</td><td class="n">${nfa(v.cess)}</td></tr>` : ''}${v.rcm ? `<tr><td colspan="2" class="mu">Tax ₹${nfa(taxT)} payable by recipient (RCM)</td></tr>` : ''}` : ''}${num(v.tcs) ? `<tr><td>TCS @ ${num(v.tcsRate)}%</td><td class="n">${nfa(v.tcs)}</td></tr>` : ''}<tr><td>Round Off</td><td class="n">${nfa(v.roundOff)}</td></tr><tr><th>${isDc(v.type) ? 'Total Value' : 'Grand Total'}</th><th class="n" style="font-size:13px">₹${nfa(v.total)}</th></tr>${v.type !== 'quote' && (num(v.paid) || num(v.tds)) ? `${num(v.paid) ? `<tr><td>Paid (${esc(v.mode || 'Cash')})</td><td class="n">${nfa(v.paid)}</td></tr>` : ''}${num(v.tds) ? `<tr><td>TDS deducted</td><td class="n">${nfa(v.tds)}</td></tr>` : ''}<tr><td><b>Balance</b></td><td class="n"><b>₹${nfa(due)}</b></td></tr>` : ''}</tbody></table>
+  <div class="sig">${isDc(v.type) ? '<div style="text-align:left;margin-bottom:14px">Received the goods in good condition<br><br><br>Receiver\'s signature</div>' : ''}For <b>${esc(c.name)}</b><br><br><br><br>${c.signatory ? esc(c.signatory) + '<br>' : ''}Authorised Signatory</div></div></div>
   <div style="text-align:center;font-size:10px;color:#888;margin-top:12px">This is a computer generated ${esc(title.toLowerCase())}. · ${APP}</div></div>`;
 }
 function vView(id) {
@@ -1832,7 +1968,7 @@ function vView(id) {
     ${ewb ? `<div class="kv"><span>E-way Bill</span>${v.ewbNo ? `<b class="gr">${esc(v.ewbNo)}</b>` : '<span class="tag w" id="ewbFlag">Required (over ₹50,000)</span>'}</div>` : ''}
     ${einv ? `<div class="kv"><span>e-Invoice</span>${v.irn ? '<span class="tag g">IRN saved</span>' : '<span class="tag w" id="einvFlag">IRN pending</span>'}</div>` : ''}</div>
     ${v.type === 'quote' && !v.converted ? `<button class="btn ok full" style="margin-bottom:10px" id="convBtn" onclick="go('new/sale?from=${v.id}')">⚡ Convert to Invoice</button>` : ''}
-    ${isOrd(v.type) ? ordViewCard(v) : ''}${(v.type === 'sale' || v.type === 'purchase') && v.lines.some(l => l.orderId) ? `<div class="card" id="billOrd"><div class="kv"><span>Against order</span><span>${[...new Set(v.lines.filter(l => l.orderId).map(l => l.orderId))].map(id => vch(id) ? `<a href="#/v/${id}">${esc(vch(id).no)}</a>` : '<span class="mu">(deleted order)</span>').join(', ')}</span></div></div>` : ''}
+    ${isDc(v.type) ? dcViewCard(v) : ''}${v.type === 'sale' && v.lines.some(l => l.dcId) ? `<div class="card" id="billDc"><div class="kv"><span>Against challan</span><span>${[...new Set(v.lines.filter(l => l.dcId).map(l => l.dcId))].map(id => vch(id) ? `<a href="#/v/${id}">${esc(vch(id).no)}</a>` : '<span class="mu">(deleted challan)</span>').join(', ')}</span></div></div>` : ''}${isOrd(v.type) ? ordViewCard(v) : ''}${(v.type === 'sale' || v.type === 'purchase') && v.lines.some(l => l.orderId) ? `<div class="card" id="billOrd"><div class="kv"><span>Against order</span><span>${[...new Set(v.lines.filter(l => l.orderId).map(l => l.orderId))].map(id => vch(id) ? `<a href="#/v/${id}">${esc(vch(id).no)}</a>` : '<span class="mu">(deleted order)</span>').join(', ')}</span></div></div>` : ''}
     <div class="f" style="margin-bottom:8px${isOrd(v.type) ? ';display:none' : ''}"><label>Print copy</label><select id="copySel"><option value="">Plain (no copy label)</option>${COPIES.map(([k, l]) => `<option value="${k}" ${v.type === 'sale' && k === 'o' ? 'selected' : ''}>${l}</option>`).join('')}<option value="all">All 3 copies</option></select></div>
     <div class="btns" style="margin-bottom:10px"><button class="btn" onclick="printV('${v.id}')">🖨 Print</button><button class="btn sec" onclick="printV('${v.id}',1)">📄 PDF</button><button class="btn ghost" onclick="shareV('${v.id}')">💬 WhatsApp</button></div>
     ${ewb || einv ? `<div class="btns" style="margin-bottom:10px">${ewb ? `<button class="btn sec sm" id="ewbJsonBtn" onclick="ewbJson('${v.id}')">⬇ E-way Bill JSON</button>` : ''}${einv ? `<button class="btn sec sm" id="einvJsonBtn" onclick="einvJson('${v.id}')">⬇ e-Invoice JSON</button><button class="btn ghost sm" id="irnBtn" onclick="irnSheet('${v.id}')">${v.irn ? 'Edit IRN' : 'Enter IRN / Ack'}</button>` : ''}</div>` : ''}
@@ -1874,7 +2010,7 @@ function shareV(id) {
   if (t.lines) {
     const st = showTax(v);
     txt = `*${c.name}*\n${docTitle(v)}: *${v.no}*\nDate: ${fd(v.date)}\n${p ? 'Party: ' + p.name + '\n' : ''}\n` + v.lines.map((l, i) => `${i + 1}. ${l.name} - ${qf(l.qty)} ${l.unit} x ₹${nfa(l.rate)} = ${inr(l.amount)}`).join('\n') +
-      (st ? `\n\nTaxable: ${inr(v.taxable)}\nGST: ${inr(r2(num(v.cgst) + num(v.sgst) + num(v.igst) + num(v.cess)))}` : '\n') + `\n*Total: ${inr(v.total)}*` + (isOrd(v.type) && v.due ? `\nExpected delivery: ${fd(v.due)}` : '') + (!NOPOST(v.type) && num(v.paid) ? `\nPaid: ${inr(v.paid)}\nBalance: ${inr(v.total - num(v.paid) - num(v.tds))}` : '') + `\n\nThank you! 🙏\n${c.name}${c.phone ? '\n' + c.phone : ''}`;
+      (st ? `\n\nTaxable: ${inr(v.taxable)}\nGST: ${inr(r2(num(v.cgst) + num(v.sgst) + num(v.igst) + num(v.cess)))}` : '\n') + `\n*Total: ${inr(v.total)}*` + (isOrd(v.type) && v.due ? `\nExpected delivery: ${fd(v.due)}` : '') + (isDc(v.type) ? `\nPurpose: ${dcPurp(v)[1]}${(v.tr || {}).vehNo ? '\nVehicle: ' + v.tr.vehNo : ''}` : '') + (!NOPOST(v.type) && num(v.paid) ? `\nPaid: ${inr(v.paid)}\nBalance: ${inr(v.total - num(v.paid) - num(v.tds))}` : '') + `\n\nThank you! 🙏\n${c.name}${c.phone ? '\n' + c.phone : ''}`;
   } else {
     txt = v.type === 'payin' ? `Dear ${p ? p.name : 'Customer'},\n\nWe have received your payment of ${inr(v.amount)} (${v.mode}) on ${fd(v.date)}. Receipt No: ${v.no}.\n\nThank you!\n${c.name}` : `Dear ${p ? p.name : 'Supplier'},\n\nA payment of ${inr(v.amount)} (${v.mode}) has been sent on ${fd(v.date)}. Ref: ${v.no}${v.ref ? ' / ' + v.ref : ''}.\n\n${c.name}`;
   }
@@ -1883,10 +2019,11 @@ function shareV(id) {
 async function delV(id) {
   const v = vch(id); if (!v) return; { const le = lockErr(v); if (le) return toast(le); }
   if (isOrd(v.type) && ordInfo(v).bills.length) return toast(`${v.no} has bills made from it — cancel or close the order instead`);
+  if (isDc(v.type) && dcInfo(v).bills.length) return toast(`${v.no} has invoices made from it — cancel the challan instead`);
   if (!(await ask(`Delete ${VT[v.type].hi} ${esc(v.no)}? Stock and party balances will be updated.`, { ok: 'Delete', danger: true }))) return;
   await delRec('vouchers', id);
   if (v.fromQuote) { const qv = vch(v.fromQuote); if (qv) { delete qv.converted; delete qv.convertedNo; await saveRec('vouchers', qv); } }
-  toast('Deleted'); replaceTo(v.type === 'exp' ? 'exp' : v.type === 'prod' ? 'prod' : v.type === 'stx' ? 'stx' : isOrd(v.type) ? 'orders?t=' + v.type : 'bill');
+  toast('Deleted'); replaceTo(v.type === 'exp' ? 'exp' : v.type === 'prod' ? 'prod' : v.type === 'stx' ? 'stx' : isOrd(v.type) || isDc(v.type) ? 'orders?t=' + v.type : 'bill');
 }
 
 /* ================= E-way bill + e-Invoice JSON (for manual upload) ================= */
@@ -1895,7 +2032,7 @@ const addr2 = s => { const ls = String(s || '').split(/\n|,/).map(x => x.trim())
 function ewbObj(v) {
   calcVoucher(v);
   const c = co(), p = v.partyId && party(v.partyId), sh = v.ship || {}, tr = v.tr || {};
-  const outward = v.type === 'sale';
+  const outward = v.type === 'sale' || v.type === 'dc', dcP = v.type === 'dc' ? dcPurp(v) : null;
   const [fa1, fa2] = addr2(c.address), [ta1, ta2] = addr2(sh.addr || (p && p.address));
   const toState = +(sh.state || (p && p.state) || c.state);
   const lines = v.lines.filter(l => !l.svc);
@@ -1905,7 +2042,7 @@ function ewbObj(v) {
   const F_ = outward ? me : them, T_ = outward ? them : me;
   const hsn = (lines.slice().sort((a, b) => b.taxable - a.taxable)[0] || {}).hsn || '';
   return {
-    userGstin: c.gstin, supplyType: outward ? 'O' : 'O', subSupplyType: v.exp ? 3 : outward ? 1 : 1, subSupplyDesc: '', docType: v.type === 'pret' ? 'CHL' : 'INV',
+    userGstin: c.gstin, supplyType: outward ? 'O' : 'O', subSupplyType: dcP ? dcP[2] : v.exp ? 3 : outward ? 1 : 1, subSupplyDesc: dcP ? (dcP[2] === 8 ? (dcP[0] === 'other' ? String(v.notes || dcP[3]).slice(0, 20) : dcP[3]) : '') : '', docType: v.type === 'pret' || v.type === 'dc' ? 'CHL' : 'INV',
     docNo: v.no, docDate: dmy(v.date), transType: shOn(v) ? 2 : 1,
     fromGstin: F_.gstin, fromTrdName: F_.name, fromAddr1: F_.a1, fromAddr2: F_.a2, fromPlace: F_.place, fromPincode: F_.pin, fromStateCode: F_.st, actFromStateCode: F_.st,
     toGstin: T_.gstin, toTrdName: T_.name, toAddr1: T_.a1, toAddr2: T_.a2, toPlace: T_.place, toPincode: T_.pin, toStateCode: outward ? them.st : me.st, actToStateCode: outward ? (v.exp ? 99 : toState) : me.st,
@@ -2715,6 +2852,7 @@ const ALL_REPORTS = [
   ['gstock', '🏬', 'Godown-wise Stock', 'Quantity and value in each godown', 'all'],
   ['bstock', '🧪', 'Batch-wise Stock', 'Batch no, mfg and expiry date, quantity and value', 'all'],
   ['expiry', '⏳', 'Expiry Report', 'Expired and near-expiry batches with stock', 'all'],
+  ['dcout', '🚚', 'Goods out on Challan', 'Qty sent on delivery challans, not yet invoiced or returned', 'all'],
   ['outstanding', '👥', 'Party Outstanding', 'Receivables / payables', 'all'],
   ['pl', '📈', 'Profit & Loss', 'Trading and profit & loss account', 'all'],
   ['bs', '🏛', 'Balance Sheet', 'Assets and liabilities (Schedule III or simple)', 'all'],
@@ -3028,6 +3166,15 @@ function buildReport(name) {
     R.sections.push({ cols: [C_('Item'), C_('Unit'), C_('Purch. Rate', 1), ...ids.flatMap(g => [C_(gdName(g) + ' Qty', 1), C_(gdName(g) + ' Value', 1)]), C_('Total Qty', 1), C_('Total Value', 1)], rows, total: tot });
     R.cards = [['Godowns', ids.length], ['Stock Value', inr(sumCol(rows, n + 1))]];
     R.note = 'Value = qty × purchase rate (positive stock only). Total matches the Stock Summary. Entries without a godown count in Main.';
+  }
+  if (name === 'dcout') {
+    R.title = 'Goods out on Challan'; R.asOf = true; const rows = dcOutRows(RANGE.to);
+    R.sections.push({ title: 'Pending challan lines', cols: [C_('Date'), C_('Challan'), C_('Party'), C_('Purpose'), C_('Item'), C_('Godown'), C_('Batch'), C_('Qty out', 1), C_('Unit'), C_('Value', 1)], rows: rows.map(r => [fd(r.date), r.no, r.party, r.purpose, r.name, gdName(r.godown), r.batch === undefined ? '' : batchLbl(r.batch), r.qty, r.unit, r.val]), total: ['Total', `${rows.length} lines`, '', '', '', '', '', '', '', r2(rows.reduce((s, r) => s + r.val, 0))] });
+    const bi = new Map(); rows.forEach(r => bi.set(r.itemId, r2((bi.get(r.itemId) || 0) + r.qty)));
+    const ir = [...bi.entries()].map(([id, q]) => { const it = item(id) || {}, st = r2(stockAsOf(id, RANGE.to)); return [it.name || '?', it.unit || '', st, q, r2(st - q)]; }).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    R.sections.push({ title: 'By item', cols: [C_('Item'), C_('Unit'), C_('Book stock', 1), C_('Out on challan', 1), C_('In hand', 1)], rows: ir });
+    R.cards = [['Open challans', new Set(rows.map(r => r.no)).size], ['Value out', inr(rows.reduce((s, r) => s + r.val, 0))]];
+    R.note = 'A challan does not reduce book stock (goods on approval / job work / branch transfer are still yours). In hand = book stock − goods out on challan. Stock reduces when the invoice is made; returned goods simply stop showing here. Value is before GST.';
   }
   if (name === 'bstock') {
     R.title = 'Batch-wise Stock'; R.asOf = true;
@@ -4589,7 +4736,7 @@ function ca2Bind() {
   const dpp = $('#dpPdf'); if (dpp) dpp.onclick = () => { const t = today(), mon = CA2_DPM || t.slice(0, 7), me = monthEnd(mon + '-01'), D = ca2DP(me < t ? me : t); download(`Stock_Statement_${mon}.pdf`, new Blob([ca2DpPdf(D)], { type: 'application/pdf' }), 'application/pdf'); toast('PDF downloaded'); };
 }
 
-function canV(type) { const r = ROLE(); if (r === 'owner' || r === 'manager') return true; if (r === 'billing') return type === 'sale' || type === 'quote' || type === 'so'; return false; } // Purchase Order follows the purchase permission
+function canV(type) { const r = ROLE(); if (r === 'owner' || r === 'manager') return true; if (r === 'billing') return type === 'sale' || type === 'quote' || type === 'so' || type === 'dc'; return false; } // Purchase Order follows the purchase permission
 function canSeeV(v) { return ROLE() !== 'billing' || !['purchase', 'pret', 'po', 'payout', 'exp', ...ACC_T].includes(v.type); }
 /* ================= Fixed assets (E2): register, book depreciation (Companies Act), income-tax block depreciation ================= */
 /* Editable rule table — checked 12 Nov 2026 against the sources shown. Estimate — confirm with your CA.

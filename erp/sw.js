@@ -1,5 +1,5 @@
 /* LedgerOne service worker - cache-first, fully offline */
-const CACHE = 'erp-v23';
+const CACHE = 'erp-v24';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
