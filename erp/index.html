@@ -731,7 +731,50 @@ function batchAvail(itemId, godown, oldV) {
   return [...m.values()].map(o => ({ ...o, qty: r2(o.qty) })).sort(fefoSort);
 }
 // FEFO pick: first batch with stock left after what other lines already take (used: Map batch -> qty)
-function fefoPick(list, used) { const f = list.find(o => o.qty - ((used && used.get(o.batch)) || 0) > 1e-9); return f ? f.batch : ''; }
+function fefoPick(list, used, d) { // d = sale date: skip batches expired before d while other stock is left
+  const has = o => o.qty - ((used && used.get(o.batch)) || 0) > 1e-9;
+  const f = (d && list.find(o => has(o) && !(o.exp && o.exp < d))) || list.find(has); return f ? f.batch : '';
+}
+/* Expiry alerts: near-expiry days + Warn / Block for selling an expired batch (settings.expiry = { days, mode }) */
+function expCfg() { const e = (S.settings && S.settings.expiry) || {}, d = Math.round(num(e.days)); return { days: d > 0 ? d : 30, mode: e.mode === 'block' ? 'block' : 'warn' }; }
+function canExpSet() { const r = ROLE(); return r === 'owner' || r === 'manager'; }
+function dayDiff(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5); }
+function expSt(exp, d, n) { return !exp ? '' : exp < d ? 'exp' : exp <= addDays(d, n) ? 'near' : 'ok'; }
+// batches with stock as on d, f = 'exp' | 'near' | 'all'
+function expRows(d, f) {
+  d = d || today(); const n = expCfg().days;
+  return batchStock(null, null, d).filter(r => r.batch && r.qty > 1e-9).map(r => ({ ...r, left: r.exp ? dayDiff(d, r.exp) : null, st: expSt(r.exp, d, n) })).filter(r => f === 'all' || r.st === f)
+    .sort((a, b) => (!a.exp !== !b.exp ? (a.exp ? -1 : 1) : (a.exp || '').localeCompare(b.exp || '')) || ((item(a.itemId) || {}).name || '').localeCompare((item(b.itemId) || {}).name || '') || String(a.batch).localeCompare(String(b.batch), undefined, { numeric: true }));
+}
+let EXP_F = 'exp';
+function expOpen(f) { EXP_F = f; RANGE.to = today(); RANGE.p = 'custom'; go('r/expiry'); }
+function setExpF(f) { EXP_F = f; render(); }
+function expHomeCard() {
+  if (!can('reports')) return '';
+  const rs = expRows(today(), 'all'), ne = rs.filter(r => r.st === 'exp').length, nn = rs.filter(r => r.st === 'near').length;
+  if (!ne && !nn) return '';
+  return `<div class="card" id="expBadge" onclick="expOpen('${ne ? 'exp' : 'near'}')" style="cursor:pointer;border-left:4px solid #dc2626;display:flex;align-items:center;gap:8px">⏳ <div style="flex:1"><b><span id="expCntExp">${ne}</span> expired ${ne === 1 ? 'batch' : 'batches'}</b> · <b><span id="expCntNear">${nn}</span></b> expiring in ${expCfg().days} days<div class="mu" style="font-size:12.5px">Batches with stock — tap to view the Expiry Report</div></div></div>`;
+}
+// sale lines picking a batch that expired before the bill date
+function expiredLines(v) {
+  const meta = batchMeta(), out = [];
+  (v.lines || []).forEach(l => { if (!l.batch || l.svc || !isBatch(item(l.itemId))) return; const mt = (meta.get(l.itemId) || new Map()).get(l.batch); if (mt && mt.exp && mt.exp < v.date) out.push({ l, exp: mt.exp }); });
+  return out;
+}
+function expSettingsHTML() {
+  const c = expCfg(), ed = canExpSet();
+  return `<div class="sect">Batch Expiry</div><div class="card" id="expCard">
+  ${ed ? `<div class="f"><label>Near-expiry days (alert when a batch expires within)</label><input id="ex_days" inputmode="numeric" value="${c.days}"></div>
+  <div class="f"><label>Selling an expired batch</label><select id="ex_mode"><option value="warn" ${c.mode === 'warn' ? 'selected' : ''}>Warn — only the Owner can confirm and save</option><option value="block" ${c.mode === 'block' ? 'selected' : ''}>Block — nobody can save</option></select></div>
+  <button class="btn sec full" id="ex_save" onclick="expSave()">Save Expiry Setting</button>` : `<div class="kv"><span>Near-expiry days</span><b>${c.days}</b></div><div class="kv"><span>Selling an expired batch</span><b>${c.mode === 'block' ? 'Block' : 'Warn'}</b></div>`}
+  <p class="mu" style="font-size:12px;margin:8px 0 0">A batch is expired when its expiry date is before the bill date. New sale lines pick the earliest-expiring batch that has not expired.</p></div>`;
+}
+async function expSave(days, mode) {
+  if (!canExpSet()) return denyToast();
+  if (days === undefined) { days = $('#ex_days').value; mode = $('#ex_mode').value; }
+  const d = Math.round(num(days)); if (!(d >= 1 && d <= 3650)) return toast('Near-expiry days: enter 1 to 3650');
+  S.settings.expiry = { days: d, mode: mode === 'block' ? 'block' : 'warn' }; await saveSettings(); dirty(); toast('Expiry setting saved ✓');
+}
 function batchLbl(b) { return b ? b : NOBATCH; }
 function expTxt(o) { return o && o.exp ? 'Exp ' + fd(o.exp) : ''; }
 function vAmount(v) { return v.type === 'stx' ? 0 : num(v.lines ? v.total : v.type === 'prod' ? 0 : v.amount); }
@@ -1038,6 +1081,7 @@ function vHome() {
   ${mcHomeCard()}
   ${wkHomeCard()}
   ${cmpHomeCard()}
+  ${expHomeCard()}
   <div class="search" onclick="go('search')">${ICON.search}<input placeholder="Search party, item, invoice..." readonly onfocus="go('search')"></div>
   <div class="grid2">
     <div class="stat b" onclick="go('r/sales')"><div class="l">Today's Sales</div><div class="v" id="dTodaySale">${inr(todaySale)}</div></div>
@@ -1480,6 +1524,7 @@ function bLineKind(l) { const v = F && F.v; if (!v || l.svc || !isBatch(item(l.i
 function vfGd(l) { return gdMulti() ? (l.godown || 'main') : null; }
 // qty of the same item + godown + batch taken by the other lines of this form
 function vfUsed(l, skip) { const m = new Map(), g = vfGd(l); F.v.lines.forEach((x, j) => { if (j === skip || x.itemId !== l.itemId || (g && vfGd(x) !== g)) return; const b = x.batch || ''; m.set(b, (m.get(b) || 0) + num(x.qty)); }); return m; }
+function vfPDate() { return F && F.v && F.v.type === 'sale' ? F.v.date : null; }
 function vfAvail(l) { return batchAvail(l.itemId, vfGd(l), F.isNew ? null : vch(F.v.id)); }
 function batchLineHTML(l, i) {
   const k = bLineKind(l); if (!k) return '';
@@ -1488,10 +1533,10 @@ function batchLineHTML(l, i) {
     return `<div class="bt f3" style="margin-top:6px"><div><div class="lb">Batch no *</div><input data-bk="batch" value="${esc(l.batch || '')}" placeholder="e.g. B101" list="bl_${i}" autocomplete="off"><datalist id="bl_${i}">${known.map(b => `<option value="${esc(b)}">`).join('')}</datalist></div><div><div class="lb">Mfg date</div><input type="date" data-bk="mfg" value="${esc(l.mfg || '')}"></div><div><div class="lb">Expiry date</div><input type="date" data-bk="exp" value="${esc(l.exp || '')}"></div></div>`;
   }
   const av = vfAvail(l), used = vfUsed(l, i);
-  if (l.batch === undefined) l.batch = fefoPick(av, used);
+  if (l.batch === undefined) l.batch = fefoPick(av, used, vfPDate());
   const opts = av.filter(o => o.qty - (used.get(o.batch) || 0) > 1e-9 || o.batch === (l.batch || ''));
   if (!opts.some(o => o.batch === (l.batch || ''))) opts.push({ batch: l.batch || '', qty: 0 });
-  return `<div class="bt" style="margin-top:6px"><div class="lb">Batch${gdMulti() ? ' (in ' + esc(gdName(vfGd(l))) + ')' : ''}</div><select data-bt="1">${opts.map(o => `<option value="${esc(o.batch)}" ${o.batch === (l.batch || '') ? 'selected' : ''}>${esc([batchLbl(o.batch), expTxt(o), qf(r2(o.qty - (used.get(o.batch) || 0))) + ' left'].filter(Boolean).join(' · '))}</option>`).join('')}</select></div>`;
+  return `<div class="bt" style="margin-top:6px"><div class="lb">Batch${gdMulti() ? ' (in ' + esc(gdName(vfGd(l))) + ')' : ''}</div><select data-bt="1">${opts.map(o => `<option value="${esc(o.batch)}" ${o.batch === (l.batch || '') ? 'selected' : ''}>${esc([batchLbl(o.batch), expTxt(o), qf(r2(o.qty - (used.get(o.batch) || 0))) + ' left', vfPDate() && o.exp && o.exp < vfPDate() ? 'EXPIRED' : ''].filter(Boolean).join(' · '))}</option>`).join('')}</select></div>`;
 }
 function gdLine(l) { return gdMulti() && F && VT[F.v.type].stock && !l.svc; }
 function lineFt(l) { return showTax(F.v) ? `Taxable ${inr(l.taxable)} + GST ${inr(l.tax)}${l.cessAmt ? ' + Cess ' + inr(l.cessAmt) : ''}` : `Amount ${inr(l.taxable)}`; }
@@ -1499,7 +1544,7 @@ function bindLine(el) {
   const i = +el.dataset.i; const l = F.v.lines[i];
   $$('input[data-k]', el).forEach(inp => inp.oninput = () => { l[inp.dataset.k] = inp.value === '' ? 0 : num(inp.value); calcVoucher(F.v); $('.lt', el).textContent = lineFt(l); $('.la', el).textContent = inr(l.amount); updTotals(); });
   $('[data-rm]', el).onclick = () => { F.v.lines.splice(i, 1); drawVForm(); };
-  const gs = $('select[data-gd]', el); if (gs) gs.onchange = () => { l.godown = gs.value; F.gd = gs.value; if (bLineKind(l) === 'out') { const av = vfAvail(l), u = vfUsed(l, i), o = av.find(x => x.batch === (l.batch || '')); if (!o || o.qty - (u.get(o.batch) || 0) <= 1e-9) l.batch = fefoPick(av, u); drawVForm(); } };
+  const gs = $('select[data-gd]', el); if (gs) gs.onchange = () => { l.godown = gs.value; F.gd = gs.value; if (bLineKind(l) === 'out') { const av = vfAvail(l), u = vfUsed(l, i), o = av.find(x => x.batch === (l.batch || '')); if (!o || o.qty - (u.get(o.batch) || 0) <= 1e-9) l.batch = fefoPick(av, u, vfPDate()); drawVForm(); } };
   $$('input[data-bk]', el).forEach(inp => inp.oninput = () => { l[inp.dataset.bk] = inp.value; });
   const bi = $('input[data-bk="batch"]', el); if (bi) bi.onchange = () => { l.batch = bi.value.trim(); const mt = (batchMeta().get(l.itemId) || new Map()).get(l.batch); if (mt) { const mf = $('input[data-bk="mfg"]', el), ex = $('input[data-bk="exp"]', el); if (!l.mfg && mt.mfg) { l.mfg = mt.mfg; mf.value = mt.mfg; } if (!l.exp && mt.exp) { l.exp = mt.exp; ex.value = mt.exp; } } };
   const bs = $('select[data-bt]', el); if (bs) bs.onchange = () => { l.batch = bs.value; drawVForm(); };
@@ -1512,7 +1557,7 @@ function addLine(it) {
   if (ex) { ex.qty = num(ex.qty) + 1; toast(`${it.name}: qty ${qf(ex.qty)}`); }
   else {
     const nl = { itemId: it.id, name: it.name, hsn: it.hsn || '', unit: it.unit, qty: 1, rate: defRate(it, v.type), disc: 0, gst: num(it.gst), cess: num(it.cess), svc: it.type === 'service', ...(gd ? { godown: gd } : {}) };
-    if (bs < 0) nl.batch = fefoPick(vfAvail(nl), vfUsed(nl, -1));
+    if (bs < 0) nl.batch = fefoPick(vfAvail(nl), vfUsed(nl, -1), vfPDate());
     v.lines.push(nl);
   }
   drawVForm();
@@ -1582,7 +1627,7 @@ async function saveVoucher() {
   if (gdMulti() && t.stock) v.lines.forEach(l => { if (!l.svc && !l.godown) l.godown = 'main'; });
   for (const l of v.lines) { const k = bLineKind(l); if (!k) continue; const it = item(l.itemId);
     if (k === 'in') { l.batch = String(l.batch || '').trim(); if (!l.batch) { drawVForm(); return toast(`Enter the batch no for ${it.name}`); } if (l.mfg && l.exp && l.exp < l.mfg) return toast(`${it.name}: expiry date is before the manufacturing date`); if (!l.mfg) delete l.mfg; if (!l.exp) delete l.exp; }
-    else { if (l.batch === undefined) l.batch = fefoPick(vfAvail(l), vfUsed(l, v.lines.indexOf(l))); delete l.mfg; delete l.exp; } }
+    else { if (l.batch === undefined) l.batch = fefoPick(vfAvail(l), vfUsed(l, v.lines.indexOf(l)), vfPDate()); delete l.mfg; delete l.exp; } }
   const sg = v.ship && v.ship.gstin; if (sg && gstinErr(sg)) return toast('Ship-to ' + gstinErr(sg));
   if (v.ship && v.ship.pin && !/^\d{6}$/.test(v.ship.pin)) return toast('Ship-to PIN code must be 6 digits');
   if (v.tr && v.tr.id && v.tr.id.length !== 15) return toast('Transporter ID must be 15 characters');
@@ -1591,8 +1636,16 @@ async function saveVoucher() {
   if (!v.partyId && ['sale', 'sret', 'cn', 'dn'].includes(v.type)) v.paid = v.total;
   if (v.type === 'quote') v.paid = 0;
   v.paid = Math.max(0, Math.min(num(v.paid), v.total)); if (!v.mode) v.mode = 'Cash';
+  let expOv = '';
+  if (v.type === 'sale') { const ex = expiredLines(v); if (ex.length) {
+    const lst = ex.map(x => `${x.l.name} — batch ${x.l.batch} expired on ${fd(x.exp)} (qty ${qf(x.l.qty)})`);
+    if (expCfg().mode === 'block') return toast(`Expired batch: ${lst.join('; ')}. Selling expired stock is blocked in Settings.`);
+    if (ROLE() !== 'owner') return toast(`Expired batch: ${lst.join('; ')}. Only the Owner can sell an expired batch.`);
+    if (!(await ask(`<b>Expired batch on this bill:</b><br><br>${lst.map(esc).join('<br>')}<br><br>Sell it anyway? This will be recorded in the audit trail.`, { ok: 'Yes, sell expired', cancel: 'Cancel', danger: true }))) return;
+    expOv = lst.join('; '); } }
   if (t.stock < 0) { const needs = new Map(); v.lines.forEach(l => needs.set(l.itemId, (needs.get(l.itemId) || 0) + num(l.qty))); const old = F.isNew ? null : vch(v.id); if (!(await stockWarn(needs, old))) return; if (!(await batchWarn(v.lines.filter(l => bLineKind(l) === 'out'), l => l.godown, old))) return; }
   await saveRec('vouchers', v); await bumpNo(v.type, v.no, v.date, v.type === 'sale' && v.nonGst);
+  if (expOv) await audLog('Expired batch override', 'vouchers', v, `Owner confirmed sale of expired stock: ${expOv}`);
   if (v.fromQuote) { const qv = vch(v.fromQuote); if (qv && qv.converted !== v.id) { qv.converted = v.id; qv.convertedNo = v.no; await saveRec('vouchers', qv); } }
   toast(v.appr === 'pending' ? `${t.hi} ${v.no} saved — waiting for approval` : `${t.hi} ${v.no} saved ✓`); F = null; replaceTo('v/' + v.id); cmpCashNotice(v);
 }
@@ -2562,6 +2615,7 @@ const ALL_REPORTS = [
   ['stock', '📦', 'Stock Summary', 'Quantity and value', 'all'],
   ['gstock', '🏬', 'Godown-wise Stock', 'Quantity and value in each godown', 'all'],
   ['bstock', '🧪', 'Batch-wise Stock', 'Batch no, mfg and expiry date, quantity and value', 'all'],
+  ['expiry', '⏳', 'Expiry Report', 'Expired and near-expiry batches with stock', 'all'],
   ['outstanding', '👥', 'Party Outstanding', 'Receivables / payables', 'all'],
   ['pl', '📈', 'Profit & Loss', 'Trading and profit & loss account', 'all'],
   ['bs', '🏛', 'Balance Sheet', 'Assets and liabilities (Schedule III or simple)', 'all'],
@@ -2886,6 +2940,16 @@ function buildReport(name) {
     R.sections.push({ cols: [C_('Item'), C_('Batch'), C_('Mfg'), C_('Expiry'), C_('Godown'), C_('Qty', 1), C_('Unit'), C_('Purch. Rate', 1), C_('Value', 1)], rows, total: ['Total', `${rows.filter(r => r[1] !== NOBATCH).length} batches`, '', '', '', '', '', '', sumCol(rows, 8)] });
     R.cards = [['Batches', rows.filter(r => r[1] !== NOBATCH).length], ['Stock Value', inr(sumCol(rows, 8))]];
     R.note = 'Value = qty × purchase rate. Opening stock and entries without a batch show as (no batch), so the total matches the Stock Summary. Batches are listed earliest expiry first.';
+  }
+  if (name === 'expiry') {
+    R.title = 'Expiry Report'; R.asOf = true; const N = expCfg().days, all = expRows(RANGE.to, 'all'), F_ = ['exp', 'near', 'all'].includes(EXP_F) ? EXP_F : 'exp';
+    const ST = { exp: 'Expired', near: 'Near expiry', ok: 'OK', '': 'No expiry' };
+    R.top = `<div class="chips" id="expTabs">${[['exp', 'Expired'], ['near', `Near expiry (${N} days)`], ['all', 'All with stock']].map(([k, l]) => `<button class="chip ${F_ === k ? 'on' : ''}" data-expf="${k}" onclick="setExpF('${k}')">${l}</button>`).join('')}</div>`;
+    const rows = all.filter(r => F_ === 'all' || r.st === F_).map(r => { const it = item(r.itemId) || {}; return [it.name || '?', r.batch, r.exp ? fd(r.exp) : '', r.left == null ? '' : r.left, ST[r.st], gdName(r.godown), r.qty, it.unit || '', r2(r.qty * num(it.purchaseRate))]; });
+    const sv = f => r2(all.filter(r => r.st === f).reduce((a, r) => a + r.qty * num((item(r.itemId) || {}).purchaseRate), 0));
+    R.sections.push({ title: F_ === 'exp' ? 'Expired' : F_ === 'near' ? `Near expiry (within ${N} days)` : 'All batches with stock', csv: true, key: 'expiry_' + F_, cols: [C_('Item'), C_('Batch'), C_('Expiry'), C_('Days left', 1), C_('Status'), C_('Godown'), C_('Qty', 1), C_('Unit'), C_('Value', 1)], rows, total: ['Total', `${rows.length} batches`, '', '', '', '', '', '', sumCol(rows, 8)] });
+    R.cards = [['Expired', `${all.filter(r => r.st === 'exp').length} · ${inr(sv('exp'))}`], [`Near expiry (${N} days)`, `${all.filter(r => r.st === 'near').length} · ${inr(sv('near'))}`]];
+    R.note = `Days left are counted from the "As on" date; negative = days since expiry. Near expiry = expires within ${N} days (change in Settings → Batch Expiry). Value = qty × purchase rate.`;
   }
   if (name === 'outstanding') {
     R.title = 'Party Outstanding'; R.asOf = true;
@@ -3413,6 +3477,7 @@ function vSettings() {
   <button class="btn full" id="s_save">Save Details</button></div>
   ${can('reports') ? `<div class="sect">Weekly Report</div><div class="card"><button class="btn ghost full" id="setWeekly" onclick="weeklySheet()">📊 Weekly report &amp; reminder day (${WK_DAYS[wkDayIdx()]})</button></div>` : ''}
   ${mcSettingsHTML()}
+  ${expSettingsHTML()}
   <div class="sect">Security</div><div class="card"><div class="kv"><span>App PIN Lock</span><b id="pinState">${S.settings.pin ? 'ON 🔒' : 'OFF'}</b></div>
   <div class="btns" style="margin-top:10px">${S.settings.pin ? `<button class="btn sec" onclick="lockScreen('set1')">Change PIN</button><button class="btn dan" onclick="removePin()">Remove PIN</button>` : `<button class="btn sec" id="setPinBtn" onclick="lockScreen('set1')">Set 4-digit PIN</button>`}</div></div>
   ${lockCardHTML()}
