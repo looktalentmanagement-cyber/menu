@@ -233,7 +233,7 @@ const DB = {
 
 /* ================= State ================= */
 const APP = 'LedgerOne', APP_SUB = 'Billing • GST • Accounts', APP_VER = '3.0';
-const S = { settings: null, items: [], parties: [], vouchers: [], audit: [], queries: [], pend: [], docs: [] };
+const S = { settings: null, items: [], parties: [], vouchers: [], audit: [], queries: [], pend: [], docs: [], emps: [], psheets: [] };
 const DEF_CO = () => ({ name: '', address: '', city: '', pin: '', gstin: '', state: '27', phone: '', email: '', prefix: 'INV-', ngPrefix: 'BL-', logo: '', bank: '', terms: 'Goods once sold will not be taken back.', openCash: 0, taxMode: 'regular', compRate: 1, fyNum: true, lut: false, lutNo: '', lutDate: '', turnover: 0, signatory: '' });
 const DEF_SETTINGS = () => ({ setupDone: false, company: DEF_CO(), pin: '', counters: {} });
 let CACHE = null;
@@ -247,7 +247,7 @@ function upgradeSettings(s) {
 async function loadAll() {
   S.settings = upgradeSettings(await DB.get('kv', 'settings'));
   S.items = await DB.all('items'); S.parties = await DB.all('parties');
-  const allV = await DB.all('vouchers'); S.vouchers = allV.filter(v => v.type !== AUD_T && v.type !== QRY_T && !isPend(v)); S.pend = allV.filter(v => v.type !== AUD_T && v.type !== QRY_T && isPend(v)); S.audit = allV.filter(v => v.type === AUD_T); S.queries = allV.filter(v => v.type === QRY_T);
+  const allV0 = await DB.all('vouchers'); S.emps = allV0.filter(v => v.type === EMP_T); S.psheets = allV0.filter(v => v.type === PSH_T); const allV = allV0.filter(v => v.type !== EMP_T && v.type !== PSH_T); S.vouchers = allV.filter(v => v.type !== AUD_T && v.type !== QRY_T && !isPend(v)); S.pend = allV.filter(v => v.type !== AUD_T && v.type !== QRY_T && isPend(v)); S.audit = allV.filter(v => v.type === AUD_T); S.queries = allV.filter(v => v.type === QRY_T);
   try { S.docs = (await DB.get('kv', 'docs')) || []; } catch (e) { S.docs = []; }
   AUD.snap = clone(S.settings); dirty();
   if (DB.name === 'erp-db') { try { if (S.settings.setupDone) localStorage.setItem('erpHome', co().name || 'My business'); else localStorage.removeItem('erpHome'); } catch (e) { } }
@@ -260,6 +260,7 @@ async function saveRec(store, rec) {
   if (!canSave(store, rec)) { denyToast(); throw new Error('role'); }
   if (store === 'vouchers' && rec.type === AUD_T) throw new Error('audit');
   if (store === 'vouchers' && rec.type === QRY_T) throw new Error('query');
+  if (store === 'vouchers' && (rec.type === EMP_T || rec.type === PSH_T)) throw new Error('role'); // payroll records save through prSave only
   const old = await DB.get(store, rec.id);
   if (store === 'vouchers') { const le = lockErr(rec, old); if (le) { toast(le); throw new Error('locked'); } }
   if (store === 'vouchers' && rec.entries) { const er = acvErr(rec); if (er) { toast(er); throw new Error(er); } }
@@ -1014,6 +1015,9 @@ function route() {
       case 'bom': return vBomForm(b, q);
       case 'canmake': return vCanMake();
       case 'xl': return vXl();
+      case 'payroll': return vPayroll(q);
+      case 'emp': return vEmpForm(b);
+      case 'payslip': return vPayslip(b, c);
       default: go('home');
     }
   } catch (e) { console.warn(e); $('#main').innerHTML = emptyBox('⚠️', 'Something went wrong', esc(e.message)); }
@@ -1615,10 +1619,371 @@ function vXl() {
   $('#xl_mode').onseg = v => { XL.mode = v; if (XL.res && XL.raw) XL.res = xlValidate(XL.kind, XL.raw, v); vXl(); };
 }
 
+/* ================= Payroll (E1a): employees, salary structure, monthly salary sheet, PF / ESI / PT, payslips =================
+   Employees ('emp', id em_...) and monthly salary sheets ('psheet', id ps_YYYY-MM) are hidden records in the vouchers store /
+   cloud collection, like the audit trail and queries (no rules change). They are split into S.emps / S.psheets on load and sync,
+   so no bill list, report, count, numbering or export ever sees them. Owner / Manager only — salaries are private.
+   PAYROLL_RULES: every figure checked against the source shown, as of 1 Dec 2026. Estimate — confirm with a CA. */
+const EMP_T = 'emp', PSH_T = 'psheet', PAY_RT = new Set(['Employee', 'Salary sheet']);
+const PAY_ASOF = '2026-12-01';
+const PAYROLL_RULES = {
+  asOf: PAY_ASOF, label: 'As of 1 Dec 2026 — confirm with a CA',
+  pf: {
+    ee: 12, er: 12, eps: 8.33, edli: 0.5, admin: 0.5, adminMin: 500,
+    // wage ceiling by date: ₹15,000 from 1 Sep 2014; ₹25,000 from 17 Sep 2026 (S.O. 5109(E)). A month that spans a change is split by days (EPFO FAQ Q7).
+    ceil: [{ from: '2014-09-01', v: 15000 }, { from: '2026-09-17', v: 25000 }],
+    sec: 'Code on Social Security 2020, Chapter III (s.16); EPF / EPS / EDLI Schemes 2026; wage ceiling S.O. 5109(E) of 17 Sep 2026',
+    what: 'Employee 12% of PF wages (basic + DA). Employer 12%: EPS 8.33% on wages up to the ceiling, the rest to EPF. EDLI 0.5% and admin charges 0.5% (minimum ₹500 a month per establishment). Wage ceiling ₹25,000 a month from 17 Sep 2026 (₹15,000 before). PF on actual wages above the ceiling is an option per employee; EPS stays on the ceiling.',
+    src: 'https://pmvbry-cdn.epfindia.gov.in/wp-content/uploads/2026/09/EPFO_Wage_Ceiling_FAQs.pdf', src2: 'https://www.epfo.gov.in/wp-content/themes/epfo-child/assets/pdfs/ContributionRate.pdf'
+  },
+  lc: {
+    pct: 50,
+    sec: 'Code on Social Security 2020, s.2(88) wages — first proviso (in force 21 Nov 2025)',
+    what: 'Wages = basic + DA (+ retaining allowance). If the excluded payments (HRA, conveyance, special and other allowances, overtime) are more than 50% of total pay, the excess over 50% is added back to wages for PF. In force since 21 Nov 2025; the Ministry of Labour FAQs confirm the add-back.',
+    src: 'https://www.labour.gov.in/static/uploads/2026/11/da640b1558a315e81e22ce5ac12f463f.pdf', src2: 'https://www.pib.gov.in/Pressreleaseshare.aspx?PRID=2192795'
+  },
+  esi: {
+    ee: 0.75, er: 3.25, limit: 21000, lowDaily: 176,
+    sec: 'Code on Social Security 2020, Chapter IV (s.29); Social Security (Central) Rules 2026, rule 19',
+    what: 'Employee 0.75% and employer 3.25% of gross wages, each rounded up to the next rupee, when the monthly wage is ₹21,000 or less. Coverage continues to the end of the contribution period (1 Apr–30 Sep, 1 Oct–31 Mar) if the wage goes above ₹21,000 during it. An employee whose average daily wage is ₹176 or less pays no employee share.',
+    src: 'https://esic.gov.in/contribution', src2: 'https://www.taxmann.com/post/blog/analysis-esi-under-code-on-social-security'
+  },
+  pt: {
+    '27': {
+      name: 'Maharashtra',
+      // g: M men (also used for 'Other'), F women · upto: monthly gross up to (blank = above) · amt: per month · feb: in February
+      slabs: [{ g: 'M', upto: 7500, amt: 0, feb: 0 }, { g: 'M', upto: 10000, amt: 175, feb: 175 }, { g: 'M', upto: null, amt: 200, feb: 300 }, { g: 'F', upto: 25000, amt: 0, feb: 0 }, { g: 'F', upto: null, amt: 200, feb: 300 }],
+      sec: 'Maharashtra State Tax on Professions, Trades, Callings and Employments Act 1975, Schedule I entry 1 (from 1 Apr 2023)',
+      what: 'Men: up to ₹7,500 nil; ₹7,501–₹10,000 ₹175; above ₹10,000 ₹200 a month and ₹300 in February (₹2,500 a year). Women: up to ₹25,000 nil; above ₹25,000 ₹200 / ₹300 in February.',
+      src: 'https://www.mahagst.gov.in/en/profession-tax-and-other-rate-schedule'
+    }
+  }
+};
+const PAY_COMP = [['basic', 'Basic'], ['da', 'DA'], ['hra', 'HRA'], ['conv', 'Conveyance'], ['spl', 'Special allowance'], ['oth', 'Other earnings']];
+const canPay = () => { const r = ROLE(); return r === 'owner' || r === 'manager'; };
+const payOwner = () => ROLE() === 'owner';
+const prR0 = x => Math.round(r2(x)); // nearest rupee (EPF)
+const prUp = x => Math.ceil((+x || 0) - 1e-6); // next higher rupee (ESI): 98.0025 -> 99
+const prDim = m => new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
+const prMon = m => m ? `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+m.slice(5) - 1]} ${m.slice(0, 4)}` : '';
+const prMonOf = (d = today()) => d.slice(0, 7);
+const prCfg = () => ({ lcRule: true, ...(S.settings.payroll || {}) });
+function payR() { // defaults + Owner/Manager edits (settings.payRules)
+  const o = clone(PAYROLL_RULES), u = (S.settings && S.settings.payRules) || {};
+  for (const g of ['pf', 'esi', 'lc']) for (const k of Object.keys(u[g] || {})) if (k === 'ceil' ? Array.isArray(u[g][k]) && u[g][k].length : isFinite(+u[g][k]) && u[g][k] !== '') o[g][k] = k === 'ceil' ? u[g][k] : +u[g][k];
+  for (const [st, p] of Object.entries(u.pt || {})) { if (p === null) { delete o.pt[st]; continue; } o.pt[st] = { ...(o.pt[st] || { sec: 'Entered by you', what: '', src: '' }), ...p }; }
+  return o;
+}
+function prCeil(m, R = payR()) { // ceiling for wage month m, split by days when a change falls inside the month
+  const dim = prDim(m), L = [...R.pf.ceil].sort((a, b) => a.from.localeCompare(b.from)); let tot = 0;
+  for (let d = 1; d <= dim; d++) { const ds = `${m}-${String(d).padStart(2, '0')}`; let v = 0; for (const c of L) if (c.from <= ds) v = +c.v; tot += v; }
+  return r2(tot / dim);
+}
+const prStruct = e => { const s = e.sal || {}; const o = {}; PAY_COMP.forEach(([k]) => o[k] = num(s[k])); o.ded = num(s.ded); return o; };
+const prRate = e => { const s = prStruct(e); return PAY_COMP.reduce((a, [k]) => a + s[k], 0); };
+const prPeriod = m => { const y = +m.slice(0, 4), mo = +m.slice(5); return mo >= 4 && mo <= 9 ? `${y}-04` : mo >= 10 ? `${y}-10` : `${y - 1}-10`; }; // ESI contribution period start
+function prPt(e, gross, m, R = payR()) {
+  const P = R.pt[e.ptState || '27']; if (!P || gross <= 0) return 0;
+  const g = e.gender === 'F' ? 'F' : 'M', feb = m.slice(5) === '02';
+  const sl = (P.slabs || []).filter(s => s.g === g).sort((a, b) => (a.upto == null ? 1e15 : +a.upto) - (b.upto == null ? 1e15 : +b.upto));
+  for (const s of sl) if (s.upto == null || s.upto === '' || gross <= +s.upto) return num(feb ? s.feb : s.amt);
+  return 0;
+}
+function prEsiPrior(e, m) { // covered in an earlier saved month of the same contribution period
+  const p = prPeriod(m);
+  return S.psheets.some(sh => sh.month < m && prPeriod(sh.month) === p && (sh.rows || []).some(r => r.empId === e.id && r.c && r.c.esiCov));
+}
+/* One employee, one month. inp = { pd, ot, bonus, ded }. Returns every figure the sheet / payslip shows. */
+function prCalc(e, m, inp, opt = {}) {
+  const R = opt.R || payR(), cfg = opt.cfg || prCfg(), dim = prDim(m), s = prStruct(e);
+  const pd = Math.max(0, Math.min(dim, num(inp.pd))), f = pd / dim, c = { dim, pd, lop: r2(dim - pd) };
+  PAY_COMP.forEach(([k]) => c[k] = prR0(s[k] * f));
+  c.ot = r2(num(inp.ot)); c.bonus = r2(num(inp.bonus)); c.ded = r2(Math.max(0, num(inp.ded)));
+  const fixed = PAY_COMP.reduce((a, [k]) => a + c[k], 0);
+  c.gross = r2(fixed + c.ot + c.bonus);
+  // PF wages
+  let w = c.basic + c.da; c.lcAdd = 0;
+  if (cfg.lcRule) { const tot = fixed + c.ot, ex = tot - w, lim = tot * R.lc.pct / 100; if (ex > lim + 1e-9) { c.lcAdd = prR0(ex - lim); w += c.lcAdd; } }
+  c.pfWage = r2(w); c.ceil = prCeil(m, R);
+  const pfOn = !!e.pf && pd > 0, capped = Math.min(c.pfWage, c.ceil);
+  c.pfBase = pfOn ? (e.pfFull ? c.pfWage : capped) : 0;
+  c.pfEe = pfOn ? prR0(c.pfBase * R.pf.ee / 100) : 0;
+  const erTot = pfOn ? prR0(c.pfBase * R.pf.er / 100) : 0;
+  c.eps = pfOn && e.eps !== false ? Math.min(erTot, prR0(capped * R.pf.eps / 100)) : 0;
+  c.epfEr = r2(erTot - c.eps);
+  c.edli = pfOn ? prR0(capped * R.pf.edli / 100) : 0;
+  c.admin = pfOn ? r2(c.pfBase * R.pf.admin / 100) : 0;
+  // ESI: coverage on the full-month rate (overtime not counted), contribution on gross wages excluding bonus
+  c.esiWage = r2(c.gross - c.bonus);
+  c.esiCov = !!e.esi && pd > 0 && (prRate(e) <= R.esi.limit || (opt.prior !== undefined ? opt.prior : prEsiPrior(e, m)));
+  c.esiCont = c.esiCov && prRate(e) > R.esi.limit; // continuing to the end of the contribution period
+  c.esiLow = c.esiCov && pd > 0 && c.esiWage / pd <= R.esi.lowDaily;
+  c.esiEe = c.esiCov && !c.esiLow ? prUp(c.esiWage * R.esi.ee / 100) : 0;
+  c.esiEr = c.esiCov ? prUp(c.esiWage * R.esi.er / 100) : 0;
+  c.pt = prPt(e, c.gross, m, R);
+  c.totDed = r2(c.pfEe + c.esiEe + c.pt + c.ded);
+  c.net = r2(c.gross - c.totDed);
+  c.erCost = r2(c.gross + c.eps + c.epfEr + c.edli + c.admin + c.esiEr);
+  return c;
+}
+function prTotals(rows) {
+  const K = ['gross', 'basic', 'da', 'hra', 'conv', 'spl', 'oth', 'ot', 'bonus', 'pfWage', 'pfEe', 'esiEe', 'pt', 'ded', 'totDed', 'net', 'eps', 'epfEr', 'edli', 'admin', 'esiEr', 'erCost'], T = {};
+  K.forEach(k => T[k] = r2(rows.reduce((a, r) => a + num(r.c[k]), 0)));
+  const R = payR(), anyPf = rows.some(r => r.c.pfBase > 0);
+  T.adminCalc = T.admin; T.admin = anyPf ? Math.max(R.pf.adminMin, prR0(T.adminCalc)) : 0; T.adminTop = r2(T.admin - T.adminCalc);
+  T.erCost = r2(T.erCost + T.adminTop); T.n = rows.length;
+  return T;
+}
+/* ---- data ---- */
+const emp = id => S.emps.find(x => x.id === id);
+const prSheet = m => S.psheets.find(x => x.month === m);
+const prEmpsFor = m => S.emps.filter(e => e.active !== false && (!e.doj || e.doj <= `${m}-${String(prDim(m)).padStart(2, '0')}`)).sort((a, b) => (a.code || '').localeCompare(b.code || '') || a.name.localeCompare(b.name));
+function prDefPd(e, m) { const dim = prDim(m); if (e.doj && e.doj.slice(0, 7) === m) return dim - (+e.doj.slice(8)) + 1; return dim; }
+async function prSave(rec, act, ch) {
+  if (!canPay()) { denyToast(); throw new Error('role'); }
+  rec.updatedAt = Date.now(); if (!rec.createdAt) rec.createdAt = rec.updatedAt;
+  await DB.put('vouchers', rec); const arr = rec.type === EMP_T ? S.emps : S.psheets; const i = arr.findIndex(x => x.id === rec.id); if (i >= 0) arr[i] = rec; else arr.push(rec);
+  clPushRec('vouchers', rec);
+  if (act) await audLog(act, 'payroll', rec, ch, rec.type === EMP_T ? 'Employee' : 'Salary sheet');
+  return rec;
+}
+const prNextCode = () => { let n = 0; S.emps.forEach(e => { const x = /(\d+)$/.exec(e.code || ''); if (x) n = Math.max(n, +x[1]); }); return 'EMP' + String(n + 1).padStart(3, '0'); };
+const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+function prEmpErr(e) {
+  if (!e.name) return 'Employee name is required';
+  if (S.emps.some(x => x.id !== e.id && x.code && e.code && x.code.toLowerCase() === e.code.toLowerCase())) return `Code ${e.code} is already used`;
+  if (e.pan && !PAN_RE.test(e.pan)) return 'PAN should look like ABCDE1234F';
+  if (e.uan && !/^\d{12}$/.test(e.uan)) return 'UAN must be 12 digits';
+  if (e.esiNo && !/^\d{10}(\d{7})?$/.test(e.esiNo)) return 'ESI number must be 10 or 17 digits';
+  if (e.ifsc && !IFSC_RE.test(e.ifsc)) return 'IFSC should look like SBIN0001234';
+  if (e.acNo && !/^\d{6,18}$/.test(e.acNo)) return 'Bank account number must be 6 to 18 digits';
+  if (num(e.sal.basic) <= 0) return 'Enter the basic salary';
+  for (const [k, l] of [...PAY_COMP, ['ded', 'Fixed deduction']]) if (num(e.sal[k]) < 0) return l + ' cannot be negative';
+  return '';
+}
+/* ---- screens ---- */
+let PR = { tab: 'sheet', m: '', inp: {} };
+function vPayroll(q) {
+  hdr('Payroll', { back: true });
+  if (!canPay()) { $('#main').innerHTML = emptyBox('🔒', 'Payroll is private', '<p class="mu">Only the Owner or a Manager can see salaries.</p>'); return; }
+  if (q && q.tab) PR.tab = q.tab;
+  if (!PR.m) PR.m = prMonOf(addDays(monthStart(), -1));
+  const tabs = [['sheet', 'Salary sheet'], ['emps', `Employees (${S.emps.filter(e => e.active !== false).length})`], ['rules', 'Rules']];
+  $('#main').innerHTML = `<div class="seg" id="prTab">${tabs.map(([k, l]) => `<button type="button" data-v="${k}" class="${PR.tab === k ? 'on' : ''}" onclick="segPick(this)">${l}</button>`).join('')}</div><div id="prBody" style="margin-top:10px"></div>`;
+  $('#prTab').onseg = v => { PR.tab = v; vPayroll(); };
+  if (PR.tab === 'emps') return prEmpList();
+  if (PR.tab === 'rules') return prRules();
+  return prSheetView();
+}
+function prEmpList() {
+  const L = [...S.emps].sort((a, b) => (a.active === false) - (b.active === false) || (a.code || '').localeCompare(b.code || ''));
+  $('#prBody').innerHTML = `<button class="btn full" id="prAddEmp" onclick="go('emp/new')" style="margin-bottom:10px">+ Add Employee</button>
+  <div class="list" id="prEmpL">${L.length ? L.map(e => `<div class="row" data-id="${e.id}" onclick="go('emp/${e.id}')"><div class="av">${esc(initials(e.name))}</div><div class="m"><div class="t">${esc(e.name)} ${e.active === false ? '<span class="tag x">Inactive</span>' : ''}</div><div class="s">${esc([e.code, e.desig].filter(Boolean).join(' · '))}${[e.pf ? 'PF' : '', e.esi ? 'ESI' : ''].filter(Boolean).length ? ' · ' + [e.pf ? 'PF' : '', e.esi ? 'ESI' : ''].filter(Boolean).join(' + ') : ''}</div></div><div class="rt">${inr(prRate(e))}<div class="mu" style="font-size:11px">per month</div></div></div>`).join('') : emptyBox('👷', 'No employees yet', '<p class="mu">Add your staff with their salary structure, then make the monthly salary sheet.</p>')}</div>`;
+}
+function vEmpForm(id) {
+  if (!canPay()) { hdr('Employee', { back: true }); $('#main').innerHTML = emptyBox('🔒', 'Payroll is private', ''); return; }
+  const old = id !== 'new' && emp(id); if (id !== 'new' && !old) return replaceTo('payroll?tab=emps');
+  const e = old ? clone(old) : { id: 'em_' + uid(), type: EMP_T, name: '', code: prNextCode(), desig: '', doj: today(), gender: 'M', pan: '', uan: '', esiNo: '', acNo: '', ifsc: '', phone: '', ptState: (co().state && payR().pt[co().state]) ? co().state : '27', pf: true, eps: true, pfFull: false, esi: true, active: true, sal: { basic: '', da: '', hra: '', conv: '', spl: '', oth: '', ded: '' } };
+  hdr(old ? 'Edit Employee' : 'New Employee', { back: true });
+  const R = payR(), inp = (k, l, o = {}) => `<div class="f"><label>${l}</label><input id="e_${k}" value="${esc(e[k] ?? '')}" ${o.ph ? `placeholder="${o.ph}"` : ''} ${o.t ? `type="${o.t}"` : ''} ${o.im ? `inputmode="${o.im}"` : ''} ${o.up ? 'style="text-transform:uppercase"' : ''} ${o.ml ? `maxlength="${o.ml}"` : ''}></div>`;
+  const sal = (k, l) => `<div class="f"><label>${l}</label><input class="e_sal" id="es_${k}" data-k="${k}" inputmode="decimal" value="${e.sal[k] === '' || e.sal[k] == null ? '' : e.sal[k]}" placeholder="0"></div>`;
+  const ck = (k, l) => `<label class="ck"><input type="checkbox" id="ek_${k}" ${e[k] !== false && e[k] ? 'checked' : ''}> <span>${l}</span></label>`;
+  $('#main').innerHTML = `<div class="card"><h3>Details</h3>${inp('name', 'Name *')}<div class="f2">${inp('code', 'Employee code')}${inp('desig', 'Designation')}</div>
+  <div class="f2"><div class="f"><label>Date of joining</label><input type="date" id="e_doj" value="${esc(e.doj || '')}"></div><div class="f"><label>Gender</label><select id="e_gender">${[['M', 'Male'], ['F', 'Female'], ['O', 'Other']].map(([k, l]) => `<option value="${k}" ${e.gender === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+  <div class="f2">${inp('pan', 'PAN', { up: 1, ml: 10, ph: 'ABCDE1234F' })}${inp('phone', 'Mobile (for payslip)', { im: 'tel' })}</div>
+  <div class="f2">${inp('uan', 'UAN', { im: 'numeric', ml: 12 })}${inp('esiNo', 'ESI number', { im: 'numeric', ml: 17 })}</div>
+  <div class="f2">${inp('acNo', 'Bank account no.', { im: 'numeric', ml: 18 })}${inp('ifsc', 'IFSC', { up: 1, ml: 11 })}</div>
+  <div class="f"><label>State for Professional Tax</label><select id="e_ptState">${Object.entries(R.pt).map(([k, p]) => `<option value="${k}" ${e.ptState === k ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="none" ${e.ptState === 'none' ? 'selected' : ''}>No Professional Tax</option></select></div>
+  ${ck('pf', 'PF applicable')}${ck('eps', 'Member of pension scheme (EPS)')}${ck('pfFull', 'PF on actual wages above the ceiling')}${ck('esi', 'ESI applicable (when gross is within the limit)')}${ck('active', 'Active')}</div>
+  <div class="card"><h3>Salary structure (per month, full month)</h3><div class="f2">${sal('basic', 'Basic *')}${sal('da', 'DA')}</div><div class="f2">${sal('hra', 'HRA')}${sal('conv', 'Conveyance')}</div><div class="f2">${sal('spl', 'Special allowance')}${sal('oth', 'Other earnings')}</div>${sal('ded', 'Fixed deduction (advance recovery)')}
+  <div class="kv"><span>Gross per month</span><b id="e_gross">${inr(prRate(e))}</b></div><div class="mu" id="e_prev" style="font-size:12px"></div></div>
+  ${old ? `<div class="btns" style="margin-bottom:80px"><button class="btn ghost sm" onclick="go('audit/${e.id}')">History</button><button class="btn ghost sm dan" id="e_del" onclick="prEmpDel('${e.id}')">Delete</button></div>` : '<div style="height:80px"></div>'}`;
+  const read = () => {
+    ['name', 'code', 'desig', 'doj', 'gender', 'pan', 'uan', 'esiNo', 'acNo', 'ifsc', 'phone', 'ptState'].forEach(k => { const v = $('#e_' + k).value.trim(); e[k] = ['pan', 'ifsc', 'code'].includes(k) ? v.toUpperCase() : v; });
+    ['pf', 'eps', 'pfFull', 'esi', 'active'].forEach(k => e[k] = $('#ek_' + k).checked);
+    $$('.e_sal').forEach(i => e.sal[i.dataset.k] = i.value.trim() === '' ? '' : r2(num(i.value)));
+    return e;
+  };
+  const prev = () => { read(); $('#e_gross').textContent = inr(prRate(e)); const m = prMonOf(), c = prCalc(e, m, { pd: prDim(m), ded: e.sal.ded }); $('#e_prev').textContent = num(e.sal.basic) > 0 ? `Full month (${prMon(m)}): PF ${inr(c.pfEe)} · ESI ${inr(c.esiEe)} · PT ${inr(c.pt)} · Net ${inr(c.net)}` : ''; };
+  $$('#main input,#main select').forEach(el => el.addEventListener('input', prev)); prev();
+  savebar(`<div class="tot">${old ? 'Edit' : 'New'} employee</div><button class="btn" id="saveEmp">Save</button>`);
+  $('#saveEmp').onclick = async () => {
+    read(); const er = prEmpErr(e); if (er) return toast(er);
+    try { await prSave(e, old ? (audDiff(old, e) ? 'Edit' : '') : 'Create', old ? audDiff(old, e) : `Code ${e.code || '—'}; ${e.desig || ''}; gross ${r2(prRate(e))}`); } catch (x) { return; }
+    toast('Employee saved ✓'); PR.tab = 'emps'; replaceTo('payroll?tab=emps');
+  };
+}
+async function prEmpDel(id) {
+  const e = emp(id); if (!e || !canPay()) return denyToast();
+  if (S.psheets.some(s => (s.rows || []).some(r => r.empId === id))) return toast(`${e.name} is on a saved salary sheet — mark the employee inactive instead`);
+  if (!(await ask(`Delete employee ${esc(e.name)}?`, { ok: 'Delete', danger: true }))) return;
+  await DB.del('vouchers', id); S.emps = S.emps.filter(x => x.id !== id); clPushDel('vouchers', id);
+  await audLog('Delete', 'payroll', e, `Code ${e.code || '—'}`, 'Employee'); toast('Deleted'); replaceTo('payroll?tab=emps');
+}
+/* salary sheet: saved rows carry the inputs and the computed figures (c), so a finalized month never changes */
+function prRows(m) {
+  const sh = prSheet(m);
+  if (sh && sh.status === 'final') return sh.rows.map(r => ({ ...r, e: emp(r.empId) || r.snap }));
+  const R = payR(), cfg = prCfg(), saved = new Map(((sh && sh.rows) || []).map(r => [r.empId, r]));
+  const ids = new Set([...prEmpsFor(m).map(e => e.id), ...saved.keys()]);
+  return [...ids].map(id => emp(id)).filter(Boolean).sort((a, b) => (a.code || '').localeCompare(b.code || '') || a.name.localeCompare(b.name)).map(e => {
+    const s = saved.get(e.id), k = m + ':' + e.id, u = PR.inp[k] || {};
+    const inp = { pd: u.pd ?? (s ? s.pd : prDefPd(e, m)), ot: u.ot ?? (s ? s.ot : 0), bonus: u.bonus ?? (s ? s.bonus : 0), ded: u.ded ?? (s ? s.ded : prStruct(e).ded) };
+    return { empId: e.id, e, ...inp, c: prCalc(e, m, inp, { R, cfg }) };
+  });
+}
+const prSnap = e => ({ name: e.name, code: e.code || '', desig: e.desig || '', doj: e.doj || '', gender: e.gender, pan: e.pan || '', uan: e.uan || '', esiNo: e.esiNo || '', acNo: e.acNo || '', ifsc: e.ifsc || '', phone: e.phone || '', pf: !!e.pf, esi: !!e.esi, sal: clone(e.sal || {}) });
+function prSheetView() {
+  const m = PR.m, sh = prSheet(m), fin = sh && sh.status === 'final', rows = prRows(m), T = prTotals(rows);
+  const st = fin ? `<span class="tag g" id="prStat">Finalized</span>` : sh ? `<span class="tag w" id="prStat">Saved (draft)</span>` : `<span class="tag x" id="prStat">Not saved</span>`;
+  const ni = (r, k) => fin ? `<span>${k === 'pd' ? qf(r[k]) : nfa(r[k])}</span>` : `<input class="prIn" data-e="${r.empId}" data-k="${k}" inputmode="decimal" value="${k === 'pd' ? r2(r.pd) : (num(r[k]) || '')}" style="width:${k === 'pd' ? 52 : 74}px;padding:6px">`;
+  const lopIn = r => fin ? `<span>${qf(r.c.lop)}</span>` : `<input class="prIn" data-e="${r.empId}" data-k="lop" inputmode="decimal" value="${r2(r.c.lop)}" style="width:52px;padding:6px">`;
+  $('#prBody').innerHTML = `<div class="card"><div class="f2" style="align-items:end"><div class="f" style="margin:0"><label>Month</label><input type="month" id="prMonth" value="${m}"></div><div style="text-align:right">${st}</div></div>
+  ${fin ? `<div class="mu" style="font-size:12px;margin-top:6px">Finalized${sh.finBy ? ' by ' + esc(sh.finBy) : ''} — locked. ${payOwner() ? 'The Owner can reopen it.' : 'Only the Owner can reopen it.'}</div>` : `<div class="mu" style="font-size:12px;margin-top:6px">Enter payable days (or LOP days), overtime, bonus and other deductions. PF ceiling this month: ${inr(prCeil(m))}.${prCfg().lcRule ? ' Labour Code wage rule is ON.' : ''}</div>`}</div>
+  ${rows.length ? `<div class="grid2" id="prCards"><div class="stat"><div class="l">Gross</div><div class="v" id="prTGross">${inr(T.gross)}</div></div><div class="stat g"><div class="l">Net pay</div><div class="v" id="prTNet">${inr(T.net)}</div></div><div class="stat"><div class="l">Employer cost</div><div class="v" id="prTCost">${inr(T.erCost)}</div></div><div class="stat"><div class="l">Employees</div><div class="v">${rows.length}</div></div></div>
+  <div class="tblw"><table class="t" id="prTbl" style="font-size:12px"><thead><tr><th>Employee</th><th>Days</th><th>LOP</th><th>OT ₹</th><th>Bonus ₹</th><th>Other ded. ₹</th><th>Gross</th><th>PF wages</th><th>PF</th><th>ESI</th><th>PT</th><th>Net pay</th><th>EPS</th><th>EPF (er)</th><th>EDLI</th><th>Admin</th><th>ESI (er)</th><th>Employer cost</th><th></th></tr></thead>
+  <tbody>${rows.map(r => `<tr data-emp="${r.empId}"><td style="white-space:nowrap"><b>${esc(r.e.name)}</b><div class="mu" style="font-size:11px">${esc(r.e.code || '')} · ${r.c.dim} days</div></td><td>${ni(r, 'pd')}</td><td>${lopIn(r)}</td><td>${ni(r, 'ot')}</td><td>${ni(r, 'bonus')}</td><td>${ni(r, 'ded')}</td>
+  <td class="c_gross">${nfa(r.c.gross)}</td><td class="c_pfWage">${nfa(r.c.pfWage)}${r.c.lcAdd ? `<div class="mu" style="font-size:10.5px">+${nfa(r.c.lcAdd)} 50% rule</div>` : ''}</td><td class="c_pfEe">${nfa(r.c.pfEe)}</td><td class="c_esiEe">${nfa(r.c.esiEe)}${r.c.esiCont ? '<div class="mu" style="font-size:10.5px">continued</div>' : ''}</td><td class="c_pt">${nfa(r.c.pt)}</td><td class="c_net"><b>${nfa(r.c.net)}</b></td><td class="c_eps">${nfa(r.c.eps)}</td><td class="c_epfEr">${nfa(r.c.epfEr)}</td><td class="c_edli">${nfa(r.c.edli)}</td><td class="c_admin">${nfa(r.c.admin)}</td><td class="c_esiEr">${nfa(r.c.esiEr)}</td><td class="c_erCost">${nfa(r.c.erCost)}</td><td>${sh ? `<button class="btn ghost sm prSlip" onclick="go('payslip/${m}/${r.empId}')">Payslip</button>` : ''}</td></tr>`).join('')}
+  <tr id="prTot" style="font-weight:700;background:#f4f4f7"><td>Total (${rows.length})</td><td></td><td></td><td>${nfa(T.ot)}</td><td>${nfa(T.bonus)}</td><td>${nfa(T.ded)}</td><td class="t_gross">${nfa(T.gross)}</td><td>${nfa(T.pfWage)}</td><td class="t_pfEe">${nfa(T.pfEe)}</td><td class="t_esiEe">${nfa(T.esiEe)}</td><td class="t_pt">${nfa(T.pt)}</td><td class="t_net">${nfa(T.net)}</td><td class="t_eps">${nfa(T.eps)}</td><td class="t_epfEr">${nfa(T.epfEr)}</td><td class="t_edli">${nfa(T.edli)}</td><td class="t_admin">${nfa(T.admin)}${T.adminTop > 0 ? `<div class="mu" style="font-size:10.5px">min ₹${payR().pf.adminMin}</div>` : ''}</td><td class="t_esiEr">${nfa(T.esiEr)}</td><td class="t_erCost">${nfa(T.erCost)}</td><td></td></tr></tbody></table></div>
+  <div class="btns" style="margin:10px 0 80px">${fin ? (payOwner() ? `<button class="btn sec" id="prReopen" onclick="prReopen()">Reopen</button>` : '') : `<button class="btn" id="prSave" onclick="prSaveSheet()">Save</button><button class="btn ok" id="prFin" onclick="prFinalize()">Finalize</button>`}<button class="btn ghost" id="prCsv" onclick="prExport('csv')">⬇ CSV</button><button class="btn ghost" id="prXl" onclick="prExport('xlsx')">⬇ Excel</button></div>`
+      : emptyBox('👷', 'No employees for this month', '<p class="mu">Add active employees (joined on or before the month end) in the Employees tab.</p>')}`;
+  $('#prMonth').onchange = e => { if (/^\d{4}-\d\d$/.test(e.target.value)) { PR.m = e.target.value; vPayroll(); } };
+  $$('.prIn').forEach(i => i.onchange = () => {
+    const e = emp(i.dataset.e), k = m + ':' + i.dataset.e, dim = prDim(m), u = PR.inp[k] = PR.inp[k] || {};
+    let v = num(i.value); if (v < 0) { toast('Cannot be negative'); v = 0; }
+    if (i.dataset.k === 'lop') { if (v > dim) { toast(`LOP cannot be more than ${dim} days`); v = dim; } u.pd = r2(dim - v); }
+    else if (i.dataset.k === 'pd') { if (v > dim) { toast(`Payable days cannot be more than ${dim}`); v = dim; } u.pd = r2(v); }
+    else u[i.dataset.k] = r2(v);
+    if (e) prSheetView();
+  });
+}
+async function prSaveSheet(final) {
+  if (!canPay()) return denyToast();
+  const m = PR.m, old = prSheet(m); if (old && old.status === 'final') { toast(`${prMon(m)} is finalized — the Owner can reopen it`); return false; }
+  const rows = prRows(m); if (!rows.length) { toast('No employees for this month'); return false; }
+  const sh = old ? clone(old) : { id: 'ps_' + m, type: PSH_T, month: m, name: 'Salary ' + prMon(m), status: 'draft' };
+  sh.rows = rows.map(r => ({ empId: r.empId, pd: r2(r.c.pd), ot: r.c.ot, bonus: r.c.bonus, ded: r.c.ded, c: r.c, snap: prSnap(r.e) }));
+  sh.tot = prTotals(sh.rows); sh.rules = { ceil: prCeil(m), lcRule: prCfg().lcRule };
+  const sum = `${rows.length} employees; gross ${r2(sh.tot.gross)}; net ${r2(sh.tot.net)}`;
+  if (final) { sh.status = 'final'; sh.finAt = Date.now(); sh.finBy = audWho(); }
+  await prSave(sh, final ? 'Finalize' : (old ? 'Edit' : 'Create'), final ? `Locked: ${sum}` : sum);
+  Object.keys(PR.inp).filter(k => k.startsWith(m + ':')).forEach(k => delete PR.inp[k]);
+  if (!final) toast(`Salary sheet ${prMon(m)} saved ✓`);
+  if (parseHash().parts[0] === 'payroll') vPayroll(); return true;
+}
+async function prFinalize() {
+  if (!canPay()) return denyToast();
+  const m = PR.m; if (!(await ask(`Finalize the salary sheet for ${prMon(m)}? It will be locked — only the Owner can reopen it.`, { ok: 'Finalize' }))) return;
+  if (await prSaveSheet(true)) toast(`${prMon(m)} finalized and locked ✓`);
+}
+async function prReopen() {
+  if (!payOwner()) return denyToast();
+  const sh = prSheet(PR.m); if (!sh || sh.status !== 'final') return;
+  if (!(await ask(`Reopen ${prMon(PR.m)}? The sheet can be changed again. This is recorded in the audit trail.`, { ok: 'Reopen', danger: true }))) return;
+  const x = clone(sh); x.status = 'draft'; delete x.finAt; delete x.finBy;
+  await prSave(x, 'Reopen', `Salary sheet ${prMon(PR.m)} reopened`); toast('Reopened'); vPayroll();
+}
+const PR_COLS = [['Code', r => r.e.code || ''], ['Name', r => r.e.name], ['Designation', r => r.e.desig || ''], ['Days in month', r => r.c.dim], ['Payable days', r => r.c.pd], ['LOP days', r => r.c.lop], ...PAY_COMP.map(([k, l]) => [l, r => r.c[k]]), ['Overtime', r => r.c.ot], ['Bonus', r => r.c.bonus], ['Gross', r => r.c.gross], ['PF wages', r => r.c.pfWage], ['PF (employee)', r => r.c.pfEe], ['ESI (employee)', r => r.c.esiEe], ['Professional Tax', r => r.c.pt], ['Other deduction', r => r.c.ded], ['Total deductions', r => r.c.totDed], ['Net pay', r => r.c.net], ['EPS (employer)', r => r.c.eps], ['EPF (employer)', r => r.c.epfEr], ['EDLI', r => r.c.edli], ['PF admin', r => r.c.admin], ['ESI (employer)', r => r.c.esiEr], ['Employer cost', r => r.c.erCost]];
+function prSheetRows(m) {
+  const rows = prRows(m), T = prTotals(rows), tk = { Overtime: 'ot', Bonus: 'bonus', Gross: 'gross', 'PF wages': 'pfWage', 'PF (employee)': 'pfEe', 'ESI (employee)': 'esiEe', 'Professional Tax': 'pt', 'Other deduction': 'ded', 'Total deductions': 'totDed', 'Net pay': 'net', 'EPS (employer)': 'eps', 'EPF (employer)': 'epfEr', EDLI: 'edli', 'PF admin': 'admin', 'ESI (employer)': 'esiEr', 'Employer cost': 'erCost' };
+  PAY_COMP.forEach(([k, l]) => tk[l] = k);
+  return [PR_COLS.map(c => c[0]), ...rows.map(r => PR_COLS.map(c => c[1](r))), PR_COLS.map(([h], i) => i === 1 ? 'Total' : tk[h] ? T[tk[h]] : '')];
+}
+function prExport(kind) {
+  if (!canPay()) return denyToast();
+  const m = PR.m, rows = prSheetRows(m), nm = `Salary_Sheet_${m}`;
+  if (kind === 'xlsx') download(nm + '.xlsx', xlsxBlob('Salary ' + m, rows)); else download(nm + '.csv', toCSV([[`Salary sheet ${prMon(m)}`], [co().name || ''], [], ...rows, [], [PAYROLL_RULES.label]]), 'text/csv');
+  toast((kind === 'xlsx' ? 'Excel' : 'CSV') + ' downloaded');
+}
+/* ---- payslip ---- */
+function prSlipData(m, id) { const sh = prSheet(m); if (!sh) return null; const r = (sh.rows || []).find(x => x.empId === id); if (!r) return null; return { sh, r, e: { ...r.snap, ...(sh.status === 'final' ? {} : prSnap(emp(id) || r.snap)) }, c: r.c, fin: sh.status === 'final' }; }
+function prSlipLines(D) {
+  const c = D.c, earn = [...PAY_COMP.map(([k, l]) => [l, c[k]]), ['Overtime', c.ot], ['Bonus', c.bonus]].filter(x => num(x[1]));
+  const ded = [['Provident Fund', c.pfEe], ['ESI', c.esiEe], ['Professional Tax', c.pt], ['Advance / other deduction', c.ded]].filter(x => num(x[1]));
+  return { earn, ded };
+}
+function prSlipHTML(D, m) {
+  const e = D.e, c = D.c, { earn, ded } = prSlipLines(D), n = Math.max(earn.length, ded.length), C = co();
+  return `<div style="font-family:sans-serif;font-size:12.5px;color:#111"><div style="text-align:center;border-bottom:2px solid #333;padding-bottom:6px;margin-bottom:8px"><div style="font-size:17px;font-weight:700">${esc(C.name || '')}</div><div style="font-size:11.5px">${esc([C.address, C.city, C.pin].filter(Boolean).join(', '))}</div><div style="font-size:14px;font-weight:700;margin-top:4px">Payslip for ${esc(prMon(m))}${D.fin ? '' : ' (draft)'}</div></div>
+  <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px"><tr><td><b>Name:</b> ${esc(e.name)}</td><td><b>Code:</b> ${esc(e.code || '—')}</td></tr><tr><td><b>Designation:</b> ${esc(e.desig || '—')}</td><td><b>Date of joining:</b> ${esc(fd(e.doj) || '—')}</td></tr><tr><td><b>PAN:</b> ${esc(e.pan || '—')}</td><td><b>UAN:</b> ${esc(e.uan || '—')}</td></tr><tr><td><b>ESI no:</b> ${esc(e.esiNo || '—')}</td><td><b>Bank a/c:</b> ${esc(e.acNo ? 'XXXX' + e.acNo.slice(-4) : '—')}${e.ifsc ? ' · ' + esc(e.ifsc) : ''}</td></tr><tr><td><b>Days in month:</b> ${c.dim}</td><td><b>Payable days:</b> ${qf(c.pd)} · <b>LOP:</b> ${qf(c.lop)}</td></tr></table>
+  <table id="psTbl" style="width:100%;border-collapse:collapse;font-size:12px" border="1" cellpadding="5"><tr style="background:#eef"><th style="text-align:left">Earnings</th><th style="text-align:right">₹</th><th style="text-align:left">Deductions</th><th style="text-align:right">₹</th></tr>
+  ${Array.from({ length: n }, (_, i) => `<tr><td>${earn[i] ? esc(earn[i][0]) : ''}</td><td style="text-align:right">${earn[i] ? nfa(earn[i][1]) : ''}</td><td>${ded[i] ? esc(ded[i][0]) : ''}</td><td style="text-align:right">${ded[i] ? nfa(ded[i][1]) : ''}</td></tr>`).join('')}
+  <tr style="font-weight:700"><td>Gross earnings</td><td style="text-align:right" id="psGross">${nfa(c.gross)}</td><td>Total deductions</td><td style="text-align:right" id="psDed">${nfa(c.totDed)}</td></tr></table>
+  <div style="font-size:15px;font-weight:700;margin:10px 0 4px" id="psNet">Net pay: ${inr(c.net)}</div><div style="font-size:11.5px">(${esc(amtWords(c.net))})</div>
+  <div style="font-size:11px;color:#555;margin-top:8px">Employer contributions (not deducted from your pay): EPS ${nfa(c.eps)} · EPF ${nfa(c.epfEr)} · EDLI ${nfa(c.edli)} · ESI ${nfa(c.esiEr)}</div>
+  <div style="font-size:10.5px;color:#777;margin-top:14px">This is a computer-generated payslip and does not need a signature.</div></div>`;
+}
+function amtWords(n) { try { if (typeof inWords === 'function') return inWords(n); } catch (e) { } return 'Rupees ' + nfa(n) + ' only'; }
+function vPayslip(m, id) {
+  hdr('Payslip', { back: true });
+  if (!canPay()) { $('#main').innerHTML = emptyBox('🔒', 'Payroll is private', ''); return; }
+  const D = prSlipData(m, id); if (!D) { $('#main').innerHTML = emptyBox('🧾', 'No payslip', '<p class="mu">Save the salary sheet for this month first.</p>'); return; }
+  $('#main').innerHTML = `<div class="card" id="psCard">${prSlipHTML(D, m)}</div><div class="btns" style="margin-bottom:30px"><button class="btn" id="psPrint" onclick="prSlipPrint('${m}','${id}')">🖨 Print</button><button class="btn sec" id="psPdf" onclick="prSlipPdf('${m}','${id}')">⬇ PDF</button><button class="btn sec" id="psShare" onclick="prSlipShare('${m}','${id}')">📤 Share PDF</button><button class="btn ghost" id="psWa" onclick="prSlipWa('${m}','${id}')">💬 WhatsApp</button></div>`;
+}
+function prSlipPrint(m, id) { const D = prSlipData(m, id); if (!D || !canPay()) return; $('#print').innerHTML = `<div class="pg">${prSlipHTML(D, m)}</div>`; const old = document.title; document.title = `Payslip_${m}_${(D.e.name || '').replace(/\W+/g, '_')}`; setTimeout(() => { window.print(); document.title = old; }, 60); }
+function prSlipPdfBytes(m, id) {
+  const D = prSlipData(m, id), e = D.e, c = D.c, C = co(), { earn, ded } = prSlipLines(D), P = pdfDoc().page(), W = P.W, M = P.M;
+  P.text(W / 2, 50, C.name || '', { size: 15, bold: 1, align: 'center' }); P.text(W / 2, 66, [C.address, C.city, C.pin].filter(Boolean).join(', '), { size: 9, align: 'center', w: W - 2 * M });
+  P.text(W / 2, 86, `Payslip for ${prMon(m)}${D.fin ? '' : ' (draft)'}`, { size: 12, bold: 1, align: 'center' }); P.line(M, 94, W - M, 94, 1, 0.2);
+  const info = [['Name', e.name], ['Code', e.code || '-'], ['Designation', e.desig || '-'], ['Date of joining', fd(e.doj) || '-'], ['PAN', e.pan || '-'], ['UAN', e.uan || '-'], ['ESI no', e.esiNo || '-'], ['Bank a/c', e.acNo ? 'XXXX' + e.acNo.slice(-4) + (e.ifsc ? ' / ' + e.ifsc : '') : '-'], ['Days in month', String(c.dim)], ['Payable days / LOP', `${qf(c.pd)} / ${qf(c.lop)}`]];
+  let y = 112; info.forEach(([k, v], i) => { const x = i % 2 ? W / 2 + 5 : M; P.text(x, y, k + ':', { size: 9.5, bold: 1 }).text(x + 95, y, v, { size: 9.5, w: W / 2 - 110 }); if (i % 2) y += 15; });
+  y += 8; P.rect(M, y - 11, W - 2 * M, 16); P.text(M + 4, y, 'Earnings', { bold: 1 }).text(W / 2 - 8, y, 'Rs.', { bold: 1, align: 'right' }).text(W / 2 + 4, y, 'Deductions', { bold: 1 }).text(W - M - 4, y, 'Rs.', { bold: 1, align: 'right' }); y += 18;
+  for (let i = 0; i < Math.max(earn.length, ded.length); i++) { if (earn[i]) P.text(M + 4, y, earn[i][0]).text(W / 2 - 8, y, nfa(earn[i][1]), { align: 'right' }); if (ded[i]) P.text(W / 2 + 4, y, ded[i][0]).text(W - M - 4, y, nfa(ded[i][1]), { align: 'right' }); y += 15; }
+  P.line(M, y - 9, W - M, y - 9); P.text(M + 4, y + 2, 'Gross earnings', { bold: 1 }).text(W / 2 - 8, y + 2, nfa(c.gross), { bold: 1, align: 'right' }).text(W / 2 + 4, y + 2, 'Total deductions', { bold: 1 }).text(W - M - 4, y + 2, nfa(c.totDed), { bold: 1, align: 'right' });
+  y += 28; P.text(M, y, `Net pay: Rs. ${nfa(c.net)}`, { size: 13, bold: 1 }); y += 15; P.text(M, y, amtWords(c.net), { size: 9, w: W - 2 * M });
+  y += 20; P.text(M, y, `Employer contributions (not deducted): EPS ${nfa(c.eps)}  EPF ${nfa(c.epfEr)}  EDLI ${nfa(c.edli)}  ESI ${nfa(c.esiEr)}`, { size: 8.5, color: [0.35, 0.35, 0.35], w: W - 2 * M });
+  y += 22; P.text(M, y, 'This is a computer-generated payslip and does not need a signature.', { size: 8, color: [0.45, 0.45, 0.45] });
+  return { bytes: P.build(), name: `Payslip_${m}_${(e.name || 'employee').replace(/\W+/g, '_')}.pdf`, D };
+}
+function prSlipPdf(m, id) { if (!canPay()) return denyToast(); const x = prSlipPdfBytes(m, id); download(x.name, new Blob([x.bytes], { type: 'application/pdf' }), 'application/pdf'); toast('PDF downloaded'); }
+async function prSlipShare(m, id) {
+  if (!canPay()) return denyToast(); const x = prSlipPdfBytes(m, id), blob = new Blob([x.bytes], { type: 'application/pdf' });
+  try { if (navigator.share && navigator.canShare && typeof File === 'function') { const f = new File([blob], x.name, { type: 'application/pdf' }); if (navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: `Payslip ${prMon(m)}` }); toast('Shared'); return; } } } catch (e) { if (e && e.name === 'AbortError') return; }
+  download(x.name, blob, 'application/pdf'); toast('Sharing not available here — PDF downloaded');
+}
+function prSlipText(m, id) { const D = prSlipData(m, id), c = D.c; return `*${co().name || ''}*\nPayslip for ${prMon(m)}${D.fin ? '' : ' (draft)'}\n${D.e.name}${D.e.code ? ' (' + D.e.code + ')' : ''}\nPayable days: ${qf(c.pd)} of ${c.dim}\n\nGross: ${inr(c.gross)}\nPF: ${inr(c.pfEe)}\nESI: ${inr(c.esiEe)}\nProfessional Tax: ${inr(c.pt)}${c.ded ? `\nAdvance / other: ${inr(c.ded)}` : ''}\n*Net pay: ${inr(c.net)}*\n\n${co().name || ''}`; }
+function prSlipWa(m, id) { if (!canPay()) return denyToast(); const D = prSlipData(m, id); openWA(D.e.phone || '', prSlipText(m, id)); }
+/* ---- rules (editable) ---- */
+const PR_EDIT = [['pf', 'ee', 'PF employee %'], ['pf', 'er', 'PF employer %'], ['pf', 'eps', 'EPS % (of employer share)'], ['pf', 'edli', 'EDLI %'], ['pf', 'admin', 'PF admin charges %'], ['pf', 'adminMin', 'PF admin minimum ₹ / month'], ['esi', 'ee', 'ESI employee %'], ['esi', 'er', 'ESI employer %'], ['esi', 'limit', 'ESI wage limit ₹ / month'], ['esi', 'lowDaily', 'ESI: no employee share up to ₹ / day'], ['lc', 'pct', 'Labour Code: allowances above % of pay added to wages']];
+function prRules() {
+  const R = payR(), D = PAYROLL_RULES, ro = !canPay(), cfg = prCfg(), cur = R.pf.ceil;
+  const link = (g) => `<a href="${esc(g.src)}" target="_blank" rel="noopener" style="font-size:11.5px">${esc(g.sec)}</a>`;
+  $('#prBody').innerHTML = `<div class="card" style="font-size:12.5px"><b>${esc(D.label)}</b><div class="mu" style="margin-top:4px">These rates are estimates for working out salaries. Rates and limits change by notification — check with your CA.</div></div>
+  <div class="card"><label class="ck"><input type="checkbox" id="prLc" ${cfg.lcRule ? 'checked' : ''} ${ro ? 'disabled' : ''}> <span><b>Labour Code wage rule</b> (allowances above ${R.lc.pct}% added to PF wages)</span></label><div class="mu" style="font-size:12px;margin-top:4px">${esc(R.lc.what)}</div><div>${link(R.lc)}</div></div>
+  <div class="card" id="prRuleTbl"><h3>Provident Fund</h3><div class="mu" style="font-size:12px">${esc(R.pf.what)}</div><div>${link(R.pf)}</div>
+  <h3 style="margin-top:12px">ESI</h3><div class="mu" style="font-size:12px">${esc(R.esi.what)}</div><div>${link(R.esi)}</div>
+  <div style="margin-top:10px">${PR_EDIT.map(([g, k, l]) => `<div class="f2" style="align-items:center"><div style="font-size:12.5px">${l}${R[g][k] !== D[g][k] ? ` <span class="mu">(was ${D[g][k]})</span>` : ''}</div><div class="f" style="margin:0"><input class="prRule" data-k="${g}.${k}" inputmode="decimal" value="${R[g][k]}" ${ro ? 'disabled' : ''}></div></div>`).join('')}</div>
+  <h3 style="margin-top:12px">PF wage ceiling</h3>${cur.map((c, i) => `<div class="f2"><div class="f" style="margin:0"><label>From</label><input type="date" class="prCeilF" data-i="${i}" value="${c.from}" ${ro ? 'disabled' : ''}></div><div class="f" style="margin:0"><label>₹ per month</label><input class="prCeilV" data-i="${i}" inputmode="decimal" value="${c.v}" ${ro ? 'disabled' : ''}></div></div>`).join('')}
+  ${ro ? '' : `<div class="btns" style="margin-top:8px"><button class="btn ghost sm" id="prCeilAdd">+ Add ceiling change</button></div><div class="btns" style="margin-top:8px"><button class="btn sm" id="prRuleSave">Save rates</button><button class="btn ghost sm" id="prRuleReset">Reset to defaults</button></div>`}</div>
+  <div class="card" id="prPtCard"><h3>Professional Tax</h3>${Object.entries(R.pt).map(([st, p]) => `<div style="margin-bottom:12px" data-st="${st}"><b>${esc(p.name)}</b> ${p.src ? `<a href="${esc(p.src)}" target="_blank" rel="noopener" style="font-size:11.5px">${esc(p.sec)}</a>` : `<span class="mu" style="font-size:11.5px">${esc(p.sec || '')}</span>`}<div class="mu" style="font-size:12px">${esc(p.what || '')}</div>
+  <table class="t" style="font-size:12px;margin-top:6px"><thead><tr><th>For</th><th>Gross up to ₹ (blank = above)</th><th>₹ / month</th><th>₹ in Feb</th>${ro ? '' : '<th></th>'}</tr></thead><tbody>${(p.slabs || []).map((s, i) => `<tr class="prSlab" data-st="${st}" data-i="${i}"><td><select class="ps_g" ${ro ? 'disabled' : ''}><option value="M" ${s.g === 'M' ? 'selected' : ''}>Men</option><option value="F" ${s.g === 'F' ? 'selected' : ''}>Women</option></select></td><td><input class="ps_u" inputmode="decimal" value="${s.upto == null ? '' : s.upto}" style="width:80px" ${ro ? 'disabled' : ''}></td><td><input class="ps_a" inputmode="decimal" value="${s.amt}" style="width:60px" ${ro ? 'disabled' : ''}></td><td><input class="ps_f" inputmode="decimal" value="${s.feb}" style="width:60px" ${ro ? 'disabled' : ''}></td>${ro ? '' : `<td><button class="btn ghost sm" onclick="prSlabDel('${st}',${i})">✕</button></td>`}</tr>`).join('')}</tbody></table>
+  ${ro ? '' : `<div class="btns" style="margin-top:6px"><button class="btn ghost sm" onclick="prSlabAdd('${st}')">+ Slab</button><button class="btn sm prPtSave" data-st="${st}" onclick="prPtSave('${st}')">Save ${esc(p.name)}</button>${PAYROLL_RULES.pt[st] ? '' : `<button class="btn ghost sm dan" onclick="prPtDel('${st}')">Remove state</button>`}</div>`}</div>`).join('')}
+  ${ro ? '' : `<div class="f2" style="align-items:end"><div class="f" style="margin:0"><label>Add a state</label><select id="prPtNew">${STATES.filter(([c]) => !R.pt[c] && +c < 90).map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('')}</select></div><button class="btn sec sm" id="prPtAdd">Add</button></div><div class="mu" style="font-size:12px;margin-top:6px">Only Maharashtra is filled in. For another state, add it and type its slabs from the state's official schedule.</div>`}</div>`;
+  if (ro) return;
+  $('#prLc').onchange = async e => { S.settings.payroll = { ...prCfg(), lcRule: e.target.checked }; await saveSettings(); toast(e.target.checked ? 'Labour Code wage rule ON' : 'Labour Code wage rule OFF'); };
+  $('#prRuleSave').onclick = async () => {
+    const u = clone((S.settings.payRules) || {});
+    for (const el of $$('.prRule')) { const [g, k] = el.dataset.k.split('.'), x = el.value.trim(); if (x === '' || !isFinite(+x) || +x < 0) return toast('Enter a valid number for ' + PR_EDIT.find(p => p[0] === g && p[1] === k)[2]); u[g] = u[g] || {}; if (+x !== D[g][k]) u[g][k] = +x; else delete u[g][k]; }
+    const ce = $$('.prCeilF').map((f, i) => ({ from: f.value, v: num($$('.prCeilV')[i].value) })).filter(c => /^\d{4}-\d\d-\d\d$/.test(c.from) && c.v > 0).sort((a, b) => a.from.localeCompare(b.from));
+    if (!ce.length) return toast('Keep at least one wage ceiling');
+    if (JSON.stringify(ce) !== JSON.stringify(D.pf.ceil)) u.pf.ceil = ce; else delete u.pf.ceil;
+    S.settings.payRules = u; await saveSettings(); toast('Rates saved ✓'); vPayroll();
+  };
+  $('#prRuleReset').onclick = async () => { if (!(await ask('Reset PF / ESI rates and the wage ceiling to the defaults?', { ok: 'Reset' }))) return; const u = clone(S.settings.payRules || {}); delete u.pf; delete u.esi; delete u.lc; S.settings.payRules = u; await saveSettings(); toast('Defaults restored'); vPayroll(); };
+  $('#prCeilAdd').onclick = () => { const u = clone(S.settings.payRules || {}); u.pf = u.pf || {}; u.pf.ceil = [...payR().pf.ceil, { from: today(), v: payR().pf.ceil.slice(-1)[0].v }]; S.settings.payRules = u; prRules(); };
+  $('#prPtAdd').onclick = async () => { const st = $('#prPtNew').value; if (!st) return; const u = clone(S.settings.payRules || {}); u.pt = u.pt || {}; u.pt[st] = { name: (STATES.find(x => x[0] === st) || [])[1] || st, slabs: [{ g: 'M', upto: null, amt: 0, feb: 0 }, { g: 'F', upto: null, amt: 0, feb: 0 }], sec: 'Entered by you — check the state schedule', what: '', src: '' }; S.settings.payRules = u; await saveSettings(); prRules(); };
+}
+function prSlabsRead(st) { return $$(`.prSlab[data-st="${st}"]`).map(tr => ({ g: $('.ps_g', tr).value, upto: $('.ps_u', tr).value.trim() === '' ? null : num($('.ps_u', tr).value), amt: num($('.ps_a', tr).value), feb: num($('.ps_f', tr).value) })); }
+function prPtSet(st, slabs) { const u = clone(S.settings.payRules || {}); u.pt = u.pt || {}; u.pt[st] = { ...(u.pt[st] || {}), slabs }; if (PAYROLL_RULES.pt[st] && JSON.stringify(slabs) === JSON.stringify(PAYROLL_RULES.pt[st].slabs)) { delete u.pt[st].slabs; if (!Object.keys(u.pt[st]).length) delete u.pt[st]; } S.settings.payRules = u; }
+async function prPtSave(st) { if (!canPay()) return denyToast(); const s = prSlabsRead(st); if (s.some(x => x.amt < 0 || x.feb < 0 || (x.upto !== null && x.upto < 0))) return toast('Amounts cannot be negative'); if (s.some(x => x.amt > 2500 || x.feb > 2500)) return toast('Professional Tax is capped at ₹2,500 a year'); prPtSet(st, s); await saveSettings(); toast('Professional Tax slabs saved ✓'); prRules(); }
+function prSlabAdd(st) { prPtSet(st, [...prSlabsRead(st), { g: 'M', upto: null, amt: 0, feb: 0 }]); prRules(); }
+function prSlabDel(st, i) { const s = prSlabsRead(st); s.splice(i, 1); prPtSet(st, s); prRules(); }
+async function prPtDel(st) { if (S.emps.some(e => e.ptState === st)) return toast('Some employees use this state — change them first'); const u = clone(S.settings.payRules || {}); if (u.pt) delete u.pt[st]; S.settings.payRules = u; await saveSettings(); prRules(); }
+
 /* ================= More ================= */
 function vMore() {
   hdr('More', { right: searchBtn() });
-  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
+  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ...(canPay() ? [['payroll', '👷', 'Payroll']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
   $('#main').innerHTML = `<div class="mgrid">${m.map(([h, i, l]) => `<button onclick="go('${h}')"><span class="i">${i}</span>${l}</button>`).join('')}</div>
   <div class="card"><h3>New Entry</h3><div class="btns"><button class="btn" onclick="go('new/sale')">+ Sales Invoice</button><button class="btn sec" onclick="go('new/purchase')">+ Purchase Bill</button><button class="btn ghost" onclick="go('new/quote')">+ Quotation</button></div></div>
   <div class="card"><div class="kv"><span>Business</span><b>${esc(co().name)}</b></div><div class="kv"><span>Tax mode</span><span id="moreTax">${TAXMODES.find(x => x[0] === taxMode())[1]}</span></div>${isGstCo() ? `<div class="kv"><span>GSTIN</span><span>${esc(co().gstin || '—')}</span></div>` : ''}<div class="kv"><span>Data</span><span>${S.items.length} items · ${S.parties.length} parties · ${S.vouchers.length} entries</span></div></div>`;
@@ -4038,14 +4403,15 @@ function taxModeSeg(id, val) { return `<div class="seg" id="${id}">${TAXMODES.ma
 /* ================= Audit Trail screen ================= */
 const AUDF = { from: '', to: '', who: '', rt: '', act: '' };
 const audTime = a => { const d = new Date(a.at); return `${fd(iso(d))} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const audVis = () => canPay() ? S.audit : S.audit.filter(a => !PAY_RT.has(a.rt)); // salary changes are private to Owner / Manager
 function audRows(f = AUDF, rid) {
-  return S.audit.filter(a => (!rid || a.rid === rid) && (!f.from || iso(new Date(a.at)) >= f.from) && (!f.to || iso(new Date(a.at)) <= f.to) && (!f.who || a.who === f.who) && (!f.rt || a.rt === f.rt) && (!f.act || a.act === f.act)).sort((a, b) => b.at - a.at);
+  return audVis().filter(a => (!rid || a.rid === rid) && (!f.from || iso(new Date(a.at)) >= f.from) && (!f.to || iso(new Date(a.at)) <= f.to) && (!f.who || a.who === f.who) && (!f.rt || a.rt === f.rt) && (!f.act || a.act === f.act)).sort((a, b) => b.at - a.at);
 }
 function vAudit(rid) {
-  const rec = rid && (vch(rid) || item(rid) || party(rid));
-  const lastRef = rid && (S.audit.filter(a => a.rid === rid).sort((a, b) => b.at - a.at)[0] || {}).ref;
+  const rec = rid && (vch(rid) || item(rid) || party(rid) || (canPay() && emp(rid)));
+  const lastRef = rid && (audVis().filter(a => a.rid === rid).sort((a, b) => b.at - a.at)[0] || {}).ref;
   hdr(rid ? 'History' : 'Audit Trail', { back: true });
-  const opts = (k, lbl) => `<option value="">${lbl}</option>` + [...new Set(S.audit.map(a => a[k]).filter(Boolean))].sort().map(x => `<option ${AUDF[k] === x ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const opts = (k, lbl) => `<option value="">${lbl}</option>` + [...new Set(audVis().map(a => a[k]).filter(Boolean))].sort().map(x => `<option ${AUDF[k] === x ? 'selected' : ''}>${esc(x)}</option>`).join('');
   const rows = audRows(rid ? {} : AUDF, rid);
   const tg = a => /Delete|Unlock/.test(a) ? 'r' : a === 'Create' || a === 'Lock' ? 'g' : 'w';
   $('#main').innerHTML = `${rid ? `<div class="card"><b>${esc(rec ? (rec.no ? audRef('vouchers', rec) : rec.name) : (lastRef || 'Deleted record'))}</b><div class="mu" style="font-size:12.5px">Every change to this record, newest first.</div></div>` : `<div class="card" id="audFilters"><div class="f2"><div class="f"><label>From</label><input type="date" id="af_from" value="${AUDF.from}"></div><div class="f"><label>To</label><input type="date" id="af_to" value="${AUDF.to}"></div></div>
@@ -4126,7 +4492,7 @@ function vSettings() {
   };
 }
 async function backup() {
-  const data = { app: 'erp-pwa', version: 1, exportedAt: new Date().toISOString(), settings: S.settings, items: S.items, parties: S.parties, vouchers: [...S.vouchers, ...S.pend], audit: S.audit, queries: S.queries };
+  const data = { app: 'erp-pwa', version: 1, exportedAt: new Date().toISOString(), settings: S.settings, items: S.items, parties: S.parties, vouchers: [...S.vouchers, ...S.pend], payroll: [...S.emps, ...S.psheets], audit: S.audit, queries: S.queries };
   download(`LedgerOne_Backup_${(co().name || 'business').replace(/\W+/g, '_')}_${today()}.json`, JSON.stringify(data), 'application/json');
   toast('Backup is downloading');
 }
@@ -4141,12 +4507,15 @@ function restore(inp) {
     if (clOn()) { const t = Date.now(); for (const s of SYNC_COLS) d[s].forEach(r => r.updatedAt = t); d.settings.updatedAt = t; d.settings.pin = S.settings.pin || ''; }
     const keepA = new Map(S.audit.map(a => [a.id, a])); (Array.isArray(d.audit) ? d.audit : []).forEach(a => { if (a && a.type === AUD_T && a.id && !keepA.has(a.id)) keepA.set(a.id, a); });
     (Array.isArray(d.queries) ? d.queries : []).forEach(a => { if (a && a.type === QRY_T && a.id && !keepA.has(a.id)) keepA.set(a.id, a); }); S.queries.forEach(a => keepA.set(a.id, a));
-    d.vouchers = d.vouchers.filter(v => v.type !== AUD_T && v.type !== QRY_T);
+    d.vouchers = d.vouchers.filter(v => v.type !== AUD_T && v.type !== QRY_T && v.type !== EMP_T && v.type !== PSH_T);
+    const payK = Array.isArray(d.payroll) ? d.payroll.filter(r => r && (r.type === EMP_T || r.type === PSH_T) && r.id) : [...S.emps, ...S.psheets]; // older backups have no payroll: keep the current one
+    old.pay = [...S.emps, ...S.psheets].map(x => x.id);
     for (const s of ['items', 'parties', 'vouchers']) { await DB.clear(s); await DB.bulk(s, d[s]); }
-    await DB.bulk('vouchers', [...keepA.values()]);
+    await DB.bulk('vouchers', [...keepA.values()]); await DB.bulk('vouchers', payK);
     await DB.put('kv', upgradeSettings(d.settings), 'settings'); await loadAll();
     await audLog('Restore', 'settings', null, `Backup restored: ${d.items.length} items, ${d.parties.length} parties, ${d.vouchers.length} entries`, 'Data', 'Restore from backup');
     if (clOn()) for (const a of S.audit) if (!old.au || !old.au.has(a.id)) await clPushRec('vouchers', a);
+    if (clOn()) { const kp = new Set(payK.map(x => x.id)); for (const id of old.pay) if (!kp.has(id)) await clPushDel('vouchers', id); for (const r of payK) { if (clOn()) r.updatedAt = Date.now(); await clPushRec('vouchers', r); } }
     if (clOn()) { for (const s of SYNC_COLS) { const keep = new Set(d[s].map(x => x.id)); for (const id of old[s]) if (!keep.has(id)) await clPushDel(s, id); for (const r of d[s]) await clPushRec(s, r); } await clPushSettings(); }
     toast('Restore complete ✓'); replaceTo('home');
   };
@@ -4156,7 +4525,7 @@ async function resetAll() {
   if (!(await ask('All data (items, parties, bills) will be deleted permanently. Have you taken a backup?<br><br>The audit trail is <b>kept</b> — it cannot be deleted, and this deletion will be recorded in it.', { ok: 'Yes, Delete', danger: true }))) return;
   const keepA = [...S.audit, ...S.queries];
   if (!(await ask('Are you sure? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
-  if (clOn()) { if (!can('reset')) return denyToast(); for (const s of SYNC_COLS) for (const r of (s === 'vouchers' ? [...S.vouchers, ...S.pend] : S[s])) await clPushDel(s, r.id); for (const s of SYNC_COLS) await DB.clear(s); await DB.bulk('vouchers', keepA); const keep = { ...DEF_SETTINGS(), updatedAt: Date.now() }; await DB.put('kv', keep, 'settings'); await loadAll(); await clPushSettings(); await audLog('Delete all data', 'settings', null, 'All items, parties and entries deleted (cloud too)', 'Data', 'All data'); toast('All data deleted (cloud too)'); return replaceTo('home'); }
+  if (clOn()) { if (!can('reset')) return denyToast(); for (const s of SYNC_COLS) for (const r of (s === 'vouchers' ? [...S.vouchers, ...S.pend, ...S.emps, ...S.psheets] : S[s])) await clPushDel(s, r.id); for (const s of SYNC_COLS) await DB.clear(s); await DB.bulk('vouchers', keepA); const keep = { ...DEF_SETTINGS(), updatedAt: Date.now() }; await DB.put('kv', keep, 'settings'); await loadAll(); await clPushSettings(); await audLog('Delete all data', 'settings', null, 'All items, parties and entries deleted (cloud too)', 'Data', 'All data'); toast('All data deleted (cloud too)'); return replaceTo('home'); }
   for (const s of ['items', 'parties', 'vouchers', 'kv']) await DB.clear(s);
   await DB.bulk('vouchers', keepA); await loadAll(); await audLog('Delete all data', 'settings', null, 'All items, parties, entries and settings deleted', 'Data', 'All data'); toast('All data deleted'); replaceTo('home');
 }
@@ -5451,6 +5820,7 @@ function routeAllowed(a, b) {
     case 'approvals': return ROLE() !== 'ca' && ROLE() !== 'viewer';
     case 'fa': return can('reports');
     case 'xl': return can('masters');
+    case 'payroll': case 'emp': case 'payslip': return canPay();
     case 'queries': return can('query');
     default: return true;
   }
@@ -5565,7 +5935,7 @@ window.addEventListener('offline', () => { CL.online = false; clStatus(); });
 /* ---------- remote merge (last write wins) ---------- */
 function localU(col, id) {
   if (col === 'settings') return S.settings.updatedAt || 0;
-  const r = S[col].find(x => x.id === id) || (col === 'vouchers' ? (S.pend.find(x => x.id === id) || S.audit.find(x => x.id === id) || S.queries.find(x => x.id === id)) : null); const t = CL.tombs[col + '/' + id] || 0;
+  const r = S[col].find(x => x.id === id) || (col === 'vouchers' ? (S.pend.find(x => x.id === id) || S.audit.find(x => x.id === id) || S.queries.find(x => x.id === id) || S.emps.find(x => x.id === id) || S.psheets.find(x => x.id === id)) : null); const t = CL.tombs[col + '/' + id] || 0;
   return Math.max(r ? (r.updatedAt || 0) : 0, t);
 }
 function applyRemote(col, id, val) {
@@ -5589,6 +5959,9 @@ function applyRemote(col, id, val) {
       let rec; try { rec = JSON.parse(val.j); } catch (e) { return; } if (rec.type !== QRY_T) return;
       rec.updatedAt = val.updatedAt; rec.id = id; await DB.put(col, rec);
       const i = S.queries.findIndex(x => x.id === id); if (i >= 0) S.queries[i] = rec; else S.queries.push(rec);
+    } else if (col === 'vouchers' && (/^(em|ps)_/.test(String(id)) || S.emps.some(x => x.id === id) || S.psheets.some(x => x.id === id))) { // payroll (hidden records)
+      if (val.deleted) { await DB.del(col, id); S.emps = S.emps.filter(x => x.id !== id); S.psheets = S.psheets.filter(x => x.id !== id); CL.tombs[qk] = val.updatedAt; await clSaveTombs(); }
+      else { let rec; try { rec = JSON.parse(val.j); } catch (e) { return; } if (rec.type !== EMP_T && rec.type !== PSH_T) return; rec.updatedAt = val.updatedAt; rec.id = id; await DB.put(col, rec); const arr = rec.type === EMP_T ? S.emps : S.psheets; const i = arr.findIndex(x => x.id === id); if (i >= 0) arr[i] = rec; else arr.push(rec); if (CL.tombs[qk]) { delete CL.tombs[qk]; await clSaveTombs(); } }
     } else if (val.deleted) {
       await DB.del(col, id); S[col] = S[col].filter(x => x.id !== id); if (col === 'vouchers') S.pend = S.pend.filter(x => x.id !== id); CL.tombs[qk] = val.updatedAt; await clSaveTombs();
     } else {
@@ -5671,7 +6044,7 @@ async function initialSync() {
       const snap = await base.child(col).once('value'); const remote = snap.val() || {};
       if (c.uploadLocal !== false) {
         if (col === 'settings') { const r = remote.main; if (S.settings.setupDone && (!r || (S.settings.updatedAt || 0) > r.updatedAt)) { if (!S.settings.updatedAt) S.settings.updatedAt = Date.now(); await DB.put('kv', S.settings, 'settings'); CL.q['settings/main'] = settingsPayload(); } }
-        else (col === 'vouchers' ? [...S.vouchers, ...S.pend, ...S.audit, ...S.queries] : S[col]).forEach(rec => { const r = remote[rec.id]; if (!rec.updatedAt) rec.updatedAt = Date.now(); if (!r || rec.updatedAt > r.updatedAt) CL.q[col + '/' + rec.id] = { updatedAt: rec.updatedAt, j: JSON.stringify(rec) }; });
+        else (col === 'vouchers' ? [...S.vouchers, ...S.pend, ...S.audit, ...S.queries, ...S.emps, ...S.psheets] : S[col]).forEach(rec => { const r = remote[rec.id]; if (!rec.updatedAt) rec.updatedAt = Date.now(); if (!r || rec.updatedAt > r.updatedAt) CL.q[col + '/' + rec.id] = { updatedAt: rec.updatedAt, j: JSON.stringify(rec) }; });
       }
       for (const [id, val] of Object.entries(remote)) await applyRemote(col, id, val);
     }
