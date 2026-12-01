@@ -337,6 +337,7 @@ function audSum(store, r) {
   return '';
 }
 async function audLog(act, store, rec, ch, rt, ref) {
+  if (AUD.quiet) return null; // bulk import logs one summary entry instead
   const t = Date.now(), a = { id: 'au_' + uid(), type: AUD_T, at: t, date: today(), who: audWho(), act, rt: rt || AUD_RT[store] || store, sub: store === 'vouchers' ? rec.type : '', ref: rec ? audRef(store, rec) : (ref || ''), rid: rec ? rec.id : '', ch: ch || '', updatedAt: t, createdAt: t };
   S.audit.push(a); try { await DB.put('vouchers', a); } catch (e) { console.warn('audit', e); } clPushRec('vouchers', a); return a;
 }
@@ -1012,6 +1013,7 @@ function route() {
       case 'boms': return vBoms(q);
       case 'bom': return vBomForm(b, q);
       case 'canmake': return vCanMake();
+      case 'xl': return vXl();
       default: go('home');
     }
   } catch (e) { console.warn(e); $('#main').innerHTML = emptyBox('⚠️', 'Something went wrong', esc(e.message)); }
@@ -1307,6 +1309,7 @@ function vPartyForm(id, q) {
   <div class="f"><label>Party Name *</label><input id="p_name" value="${esc(p.name)}" placeholder="e.g. Gupta Traders"></div>
   <div class="f"><label>Party Type</label><div class="seg" id="p_kind">${[['cust', 'Customer'], ['supp', 'Supplier'], ['both', 'Both']].map(([k, l]) => `<button type="button" data-v="${k}" class="${p.kind === k ? 'on' : ''}" onclick="segPick(this)">${l}</button>`).join('')}</div></div>
   <div class="f"><label>Phone (WhatsApp)</label><input id="p_phone" inputmode="tel" value="${esc(p.phone)}" placeholder="98XXXXXXXX"></div>
+  <div class="f"><label>Email (optional)</label><input id="p_email" type="email" value="${esc(p.email || '')}"></div>
   <div class="f"><label>GSTIN (leave empty if unregistered)</label><input id="p_gstin" maxlength="15" style="text-transform:uppercase" value="${esc(p.gstin)}" oninput="gstinState(this,'p_state');gstinHint(this)"><div id="p_gstinMsg" class="mu" style="font-size:12px;margin-top:4px"></div></div>
   <div class="f"><label>State</label><select id="p_state">${stateOpts(p.state)}</select></div>
   <div class="f2"><div class="f"><label>PAN (optional)</label><input id="p_pan" maxlength="10" style="text-transform:uppercase" value="${esc(p.pan || '')}" placeholder="ABCDE1234F" oninput="panHint(this)"><div id="p_panMsg" class="mu" style="font-size:12px;margin-top:4px"></div></div>
@@ -1325,6 +1328,7 @@ function vPartyForm(id, q) {
     const r = { ...p }; r.name = $('#p_name').value.trim(); if (!r.name) return toast('Enter the party name');
     r.kind = segVal('p_kind'); r.phone = $('#p_phone').value.trim(); r.gstin = $('#p_gstin').value.trim().toUpperCase(); r.state = $('#p_state').value; r.address = $('#p_address').value.trim(); r.city = $('#p_city').value.trim(); r.pin = $('#p_pin').value.trim();
     if (r.gstin && gstinErr(r.gstin)) return toast(gstinErr(r.gstin));
+    r.email = $('#p_email').value.trim(); if (r.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email)) return toast('Email is not valid'); if (!r.email) delete r.email;
     r.pan = $('#p_pan').value.trim().toUpperCase(); if (r.pan && !PAN_RE.test(r.pan)) return toast('PAN should look like ABCDE1234F (5 letters, 4 digits, 1 letter)'); if (!r.pan) delete r.pan;
     r.tdsSec = $('#p_tdsSec').value; if (!r.tdsSec) delete r.tdsSec;
     r.msme = $('#p_msme').checked; if (r.msme) { r.udyam = $('#p_udyam').value.trim().toUpperCase(); r.msmeCat = $('#p_msmeCat').value; r.msmeAgree = $('#p_msmeAgree').checked; r.msmeDays = Math.min(45, Math.max(0, Math.round(num($('#p_msmeDays').value)))) || 0; if (r.udyam && !/^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/.test(r.udyam)) return toast('Udyam number should look like UDYAM-MH-00-0000000'); } else ['msme', 'udyam', 'msmeCat', 'msmeAgree', 'msmeDays'].forEach(k => delete r[k]);
@@ -1386,10 +1390,235 @@ function exportLedger(id) {
   toast('Excel file is downloading');
 }
 
+/* ================= Import / Export (Excel) for masters (D2d) =================
+   Pure-JS .xlsx writer (zip "store", inline strings) and reader (zip store / deflate via DecompressionStream). No CDN, works offline.
+   Items and parties only. Owner / Manager only. One audit entry per import. */
+const XL_CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function xlCrc(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = XL_CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function xlZip(files) { // files: [[name, string]] -> Uint8Array (stored, no compression)
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  const u16 = n => [n & 255, (n >>> 8) & 255], u32 = n => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+  for (const [name, str] of files) {
+    const nb = enc.encode(name), data = enc.encode(str), crc = xlCrc(data);
+    const common = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nb.length), ...u16(0)];
+    const lh = new Uint8Array([...u32(0x04034b50), ...common]); parts.push(lh, nb, data);
+    cen.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...common, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nb);
+    off += lh.length + nb.length + data.length;
+  }
+  const cs = cen.reduce((a, x) => a + x.length, 0);
+  const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cs), ...u32(off), ...u16(0)]);
+  const all = [...parts, ...cen, end], out = new Uint8Array(all.reduce((a, x) => a + x.length, 0)); let p = 0; all.forEach(x => { out.set(x, p); p += x.length; }); return out;
+}
+const xlEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+const xlCol = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+function xlsxBlob(sheetName, rows) { // rows[0] = header (bold); numbers stay numbers
+  const sx = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => { const ref = xlCol(ci) + (ri + 1), st = ri === 0 ? ' s="1"' : ''; if (v === '' || v == null) return ''; if (typeof v === 'number' && isFinite(v)) return `<c r="${ref}"${st}><v>${v}</v></c>`; return `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${xlEsc(v)}</t></is></c>`; }).join('')}</row>`).join('');
+  const w = (rows[0] || []).map((h, i) => { const len = Math.max(...rows.map(r => String(r[i] ?? '').length), 6); return `<col min="${i + 1}" max="${i + 1}" width="${Math.min(45, len + 3)}" customWidth="1"/>`; }).join('');
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const files = [
+    ['[Content_Types].xml', X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+    ['_rels/.rels', X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml', X + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${xlEsc(sheetName.slice(0, 31))}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+    ['xl/styles.xml', X + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
+    ['xl/worksheets/sheet1.xml', X + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${w ? `<cols>${w}</cols>` : ''}<sheetData>${sx}</sheetData></worksheet>`]
+  ];
+  return new Blob([xlZip(files)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+async function xlUnzip(buf) { // -> Map name -> string
+  const b = new Uint8Array(buf), dv = new DataView(buf), out = new Map(), dec = new TextDecoder();
+  let e = b.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('This is not a valid .xlsx file');
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
+  for (let i = 0; i < n; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('This .xlsx file is damaged');
+    const meth = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    const name = dec.decode(b.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+    if (!/\.(xml|rels)$/.test(name)) continue;
+    const ds = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), raw = b.subarray(ds, ds + csz);
+    if (meth === 0) out.set(name, dec.decode(raw));
+    else if (meth === 8) {
+      if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot open compressed .xlsx — save the sheet as CSV and import that');
+      const st = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      out.set(name, dec.decode(await new Response(st).arrayBuffer()));
+    } else throw new Error('Unsupported .xlsx compression — save as CSV and import that');
+  }
+  return out;
+}
+async function xlsxRows(buf) { // first sheet -> array of rows of strings
+  const z = await xlUnzip(buf), P = s => new DOMParser().parseFromString(s, 'application/xml');
+  const byTag = (d, t) => [...d.getElementsByTagNameNS('*', t)];
+  let path = 'xl/worksheets/sheet1.xml';
+  try {
+    const wb = P(z.get('xl/workbook.xml')), sh = byTag(wb, 'sheet')[0], rid = sh && (sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
+    const rel = byTag(P(z.get('xl/_rels/workbook.xml.rels')), 'Relationship').find(r => r.getAttribute('Id') === rid);
+    if (rel) { const t = rel.getAttribute('Target'); path = t.startsWith('/') ? t.slice(1) : 'xl/' + t.replace(/^\.\//, ''); }
+  } catch (e) { }
+  if (!z.has(path)) path = [...z.keys()].find(k => /^xl\/worksheets\/[^/]+\.xml$/.test(k));
+  if (!path) throw new Error('No sheet found in the file');
+  const ss = z.has('xl/sharedStrings.xml') ? byTag(P(z.get('xl/sharedStrings.xml')), 'si').map(si => byTag(si, 't').map(t => t.textContent).join('')) : [];
+  const rows = [];
+  byTag(P(z.get(path)), 'row').forEach((r, ri) => {
+    const rn = (parseInt(r.getAttribute('r')) || ri + 1) - 1, row = [];
+    byTag(r, 'c').forEach((c, ci) => {
+      const ref = c.getAttribute('r'); let col = ci;
+      if (ref) { const L = ref.match(/^[A-Z]+/)[0]; col = [...L].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1; }
+      const t = c.getAttribute('t'), v = byTag(c, 'v')[0]; let val = '';
+      if (t === 's') val = ss[parseInt(v && v.textContent)] ?? '';
+      else if (t === 'inlineStr') val = byTag(c, 't').map(x => x.textContent).join('');
+      else if (t === 'b') val = v && v.textContent === '1' ? 'Yes' : 'No';
+      else if (v) { val = v.textContent; if (t !== 'str' && t !== 'e' && /^-?[\d.]+(E[-+]?\d+)?$/i.test(val)) { const f = parseFloat(val); val = String(Math.round(f * 1e6) / 1e6); } }
+      row[col] = val;
+    });
+    rows[rn] = [...row].map(x => x ?? '');
+  });
+  return [...rows].map(r => r || []);
+}
+function csvRows(text) {
+  text = text.replace(/^\ufeff/, ''); const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"') q = true; else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+// Column definitions: [key, header, aliases]
+const XL_COLS = {
+  items: [['name', 'Name', ['item name', 'item']], ['hsn', 'HSN/SAC', ['hsn', 'sac', 'hsn code', 'hsn/sac code']], ['unit', 'Unit', ['uom']], ['gst', 'GST %', ['gst', 'gst rate', 'tax %', 'gst%']], ['cess', 'Cess %', ['cess', 'cess%']], ['saleRate', 'Sale Rate', ['sale price', 'selling price', 'rate']], ['purchaseRate', 'Purchase Rate', ['purchase price', 'cost']], ['openStock', 'Opening Stock', ['opening qty', 'opening']], ['lowStock', 'Low Stock', ['low stock alert', 'reorder level', 'min stock']], ['type', 'Type', ['item type']], ['batch', 'Track Batches', ['batch', 'batches', 'track batch']]],
+  parties: [['name', 'Name', ['party name', 'party']], ['kind', 'Type', ['kind', 'party type']], ['gstin', 'GSTIN', ['gst no', 'gst number']], ['state', 'State Code', ['state', 'state code']], ['pan', 'PAN', ['pan no']], ['phone', 'Phone', ['mobile', 'phone no']], ['email', 'Email', ['e-mail']], ['address', 'Address', []], ['openBal', 'Opening Balance', ['opening', 'opening bal']], ['drcr', 'Dr/Cr', ['dr / cr', 'drcr', 'balance type']], ['msme', 'MSME', ['msme registered', 'udyam']]]
+};
+const XL_TYPE = { finished: 'Finished', raw: 'Raw', service: 'Service' };
+const XL_KIND = { cust: 'Customer', supp: 'Supplier', both: 'Both' };
+function xlExportRows(kind) {
+  const H = XL_COLS[kind].map(c => c[1]);
+  if (kind === 'items') return [H, ...[...S.items].sort((a, b) => a.name.localeCompare(b.name)).map(i => [i.name, i.hsn || '', i.unit || 'pcs', num(i.gst), num(i.cess), num(i.saleRate), num(i.purchaseRate), i.type === 'service' ? 0 : num(i.openStock), i.type === 'service' ? 0 : num(i.lowStock), XL_TYPE[i.type || 'finished'] || 'Finished', i.batch ? 'Yes' : 'No'])];
+  return [H, ...[...S.parties].sort((a, b) => a.name.localeCompare(b.name)).map(p => { const ob = num(p.openBal); return [p.name, XL_KIND[p.kind || 'cust'] || 'Customer', p.gstin || '', p.state || '', p.pan || '', p.phone || '', p.email || '', [p.address, p.city, p.pin].filter(Boolean).join(', '), r2(Math.abs(ob)), ob < 0 ? 'Cr' : 'Dr', p.msme ? 'Yes' : 'No']; })];
+}
+function xlDownload(kind, blank) {
+  if (!can('masters')) return denyToast();
+  const rows = blank ? [XL_COLS[kind].map(c => c[1])] : xlExportRows(kind), nm = kind === 'items' ? 'Items' : 'Parties';
+  download(blank ? `${nm}_Template.xlsx` : `${nm}_${today()}.xlsx`, xlsxBlob(nm, rows));
+  toast(blank ? 'Blank template downloading' : `${rows.length - 1} ${nm.toLowerCase()} exported`);
+}
+const xlYes = v => /^(y|yes|true|1)$/i.test(String(v).trim()), xlNo = v => /^(n|no|false|0|)$/i.test(String(v).trim());
+const xlNum = v => /^-?\d+(\.\d+)?$/.test(String(v).replace(/,/g, '').trim());
+function xlValidate(kind, rows, mode) { // -> { rows: [{ n, name, st: new|update|skip|error, errs, rec }], cnt }
+  const hdrRow = (rows[0] || []).map(h => String(h).trim().toLowerCase()), cols = XL_COLS[kind], idx = {};
+  cols.forEach(([k, h, al]) => { const i = hdrRow.findIndex(x => x === h.toLowerCase() || al.includes(x)); if (i >= 0) idx[k] = i; });
+  if (idx.name === undefined) throw new Error(`Header row must have a "Name" column. Download the blank template to see the columns.`);
+  const coll = kind === 'items' ? S.items : S.parties, byName = new Map(coll.map(x => [x.name.trim().toLowerCase(), x])), seen = new Map(), out = [];
+  for (let ri = 1; ri < rows.length; ri++) {
+    const r = rows[ri] || []; const g = k => idx[k] === undefined ? '' : String(r[idx[k]] ?? '').trim();
+    if (!r.some(x => String(x ?? '').trim())) continue;
+    const name = g('name'), errs = [], rec = {}, n = ri + 1;
+    if (!name) errs.push('Name is required');
+    const key = name.toLowerCase();
+    if (name && seen.has(key)) errs.push(`Same name repeated (row ${seen.get(key)})`); else if (name) seen.set(key, n);
+    const numF = (k, lbl, { neg = false } = {}) => { const v = g(k); if (v === '') return; if (!xlNum(v)) return errs.push(`${lbl} must be a number`); const x = num(v); if (!neg && x < 0) return errs.push(`${lbl} cannot be negative`); rec[k] = x; };
+    if (kind === 'items') {
+      const h = g('hsn'); if (h) { if (!/^\d{2,8}$/.test(h)) errs.push('HSN/SAC must be 2–8 digits'); else rec.hsn = h; }
+      const u = g('unit').toLowerCase(); if (u) { if (!UNITS.includes(u)) errs.push(`Unit "${g('unit')}" is not known (use ${UNITS.slice(0, 6).join(', ')}…)`); else rec.unit = u; }
+      const gs = g('gst').replace('%', ''); if (gs !== '') { if (!xlNum(gs) || !GSTR.includes(num(gs))) errs.push(`GST % must be one of ${GSTR.join(', ')}`); else rec.gst = num(gs); }
+      numF('cess', 'Cess %'); numF('saleRate', 'Sale rate'); numF('purchaseRate', 'Purchase rate'); numF('openStock', 'Opening stock', { neg: true }); numF('lowStock', 'Low stock');
+      const t = g('type').toLowerCase(); if (t) { const m = { finished: 'finished', 'finished goods': 'finished', raw: 'raw', 'raw material': 'raw', service: 'service' }[t]; if (!m) errs.push('Type must be Finished, Raw or Service'); else rec.type = m; }
+      const bt = g('batch'); if (bt) { if (xlYes(bt)) rec.batch = true; else if (xlNo(bt)) rec.batch = false; else errs.push('Track Batches must be Yes or No'); }
+    } else {
+      const k = g('kind').toLowerCase(); if (k) { const m = { customer: 'cust', cust: 'cust', supplier: 'supp', supp: 'supp', both: 'both', 'customer + supplier': 'both' }[k]; if (!m) errs.push('Type must be Customer, Supplier or Both'); else rec.kind = m; }
+      const gi = g('gstin').toUpperCase(); if (gi) { const e = gstinErr(gi); if (e) errs.push(e); else rec.gstin = gi; }
+      let sc = g('state'); if (sc) { if (/^\d$/.test(sc)) sc = '0' + sc; if (!STATES.some(x => x[0] === sc)) errs.push(`State code "${g('state')}" is not valid`); else if (gi && !gstinErr(gi) && gi.slice(0, 2) !== sc) errs.push(`State code ${sc} does not match GSTIN (${gi.slice(0, 2)})`); else rec.state = sc; }
+      else if (rec.gstin) rec.state = rec.gstin.slice(0, 2);
+      const pn = g('pan').toUpperCase(); if (pn) { if (!PAN_RE.test(pn)) errs.push('PAN should look like ABCDE1234F'); else rec.pan = pn; }
+      const ph = g('phone'); if (ph) { if (!/^[+\d][\d\s-]{5,}$/.test(ph)) errs.push('Phone is not valid'); else rec.phone = ph; }
+      const em = g('email'); if (em) { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) errs.push('Email is not valid'); else rec.email = em; }
+      const ad = g('address'); if (ad) rec.address = ad;
+      const ob = g('openBal'); let amt; if (ob !== '') { if (!xlNum(ob)) errs.push('Opening balance must be a number'); else amt = num(ob); }
+      const dc = g('drcr').toLowerCase(); let sign = 1; if (dc) { if (dc === 'dr' || dc === 'debit') sign = 1; else if (dc === 'cr' || dc === 'credit') sign = -1; else errs.push('Dr/Cr must be Dr or Cr'); }
+      if (amt !== undefined) rec.openBal = amt < 0 ? amt : r2(sign * amt);
+      const ms = g('msme'); if (ms) { if (xlYes(ms)) rec.msme = true; else if (xlNo(ms)) rec.msme = false; else errs.push('MSME must be Yes or No'); }
+    }
+    const ex = name ? byName.get(key) : null;
+    const st = errs.length ? 'error' : ex ? (mode === 'update' ? 'update' : 'skip') : 'new';
+    out.push({ n, name, st, errs, rec: { name, ...rec }, exId: ex ? ex.id : null, msg: errs.length ? errs.join('; ') : st === 'skip' ? 'Already exists — skipped (Add new only)' : st === 'update' ? 'Will update the existing record' : 'Will be added' });
+  }
+  const cnt = { new: 0, update: 0, skip: 0, error: 0 }; out.forEach(x => cnt[x.st]++);
+  return { rows: out, cnt };
+}
+function xlBuild(kind, x) { // valid row -> record to save
+  const R = x.rec;
+  if (kind === 'items') {
+    const base = x.exId ? clone(item(x.exId)) : { id: uid(), name: '', hsn: '', unit: 'pcs', saleRate: 0, purchaseRate: 0, gst: isGstCo() ? 18 : 0, cess: 0, openStock: 0, lowStock: 0, category: '', type: 'finished' };
+    const r = { ...base }; ['hsn', 'unit', 'gst', 'cess', 'saleRate', 'purchaseRate', 'lowStock', 'type'].forEach(k => { if (R[k] !== undefined) r[k] = R[k]; }); if (!x.exId) r.name = R.name; // a matched record keeps its own name
+    if (R.openStock !== undefined && num(R.openStock) !== num(base.openStock)) { r.openStock = R.openStock; delete r.openGd; }
+    if (R.batch === true) r.batch = true; else if (R.batch === false) delete r.batch;
+    if (r.type === 'service') { r.openStock = 0; r.lowStock = 0; delete r.batch; delete r.openGd; }
+    return r;
+  }
+  const base = x.exId ? clone(party(x.exId)) : { id: uid(), name: '', kind: 'cust', phone: '', gstin: '', state: co().state, address: '', city: '', pin: '', openBal: 0 };
+  const r = { ...base }; ['kind', 'gstin', 'state', 'pan', 'phone', 'email', 'openBal'].forEach(k => { if (R[k] !== undefined) r[k] = R[k]; }); if (!x.exId) r.name = R.name;
+  if (R.address !== undefined) { r.address = R.address; r.city = ''; r.pin = ''; }
+  if (r.gstin) r.state = r.gstin.slice(0, 2);
+  if (R.msme === true) { r.msme = true; r.msmeCat = r.msmeCat || 'micro'; } else if (R.msme === false) ['msme', 'udyam', 'msmeCat', 'msmeAgree', 'msmeDays'].forEach(k => delete r[k]);
+  return r;
+}
+let XL = { kind: 'items', mode: 'add', file: '', res: null };
+async function xlPick(inp) {
+  const f = inp.files && inp.files[0]; inp.value = ''; if (!f) return;
+  try {
+    const isX = /\.xlsx$/i.test(f.name), isC = /\.csv$/i.test(f.name);
+    if (!isX && !isC) return toast('Pick an .xlsx or .csv file');
+    const rows = isX ? await xlsxRows(await f.arrayBuffer()) : csvRows(await f.text());
+    XL.file = f.name; XL.raw = rows; XL.res = xlValidate(XL.kind, rows, XL.mode);
+    if (!XL.res.rows.length) toast('No data rows found below the header');
+  } catch (e) { XL.res = null; toast(e.message || 'Could not read the file'); }
+  vXl();
+}
+function xlErrCsv() {
+  const r = XL.res; if (!r) return;
+  download(`${XL.kind === 'items' ? 'Items' : 'Parties'}_import_errors.csv`, toCSV([['Row', 'Name', 'Error'], ...r.rows.filter(x => x.st === 'error').map(x => [x.n, x.name, x.errs.join('; ')])]), 'text/csv;charset=utf-8');
+  toast('Error list downloading');
+}
+async function xlGo() {
+  if (!can('masters')) return denyToast();
+  const r = XL.res; if (!r) return; const todo = r.rows.filter(x => x.st === 'new' || x.st === 'update');
+  if (!todo.length) return toast('Nothing to import');
+  const store = XL.kind, c = { new: 0, update: 0 }; let fail = 0;
+  AUD.quiet = true;
+  try { for (const x of todo) { try { await saveRec(store, xlBuild(store, x)); c[x.st]++; } catch (e) { fail++; if (e.message === 'role') break; } } }
+  finally { AUD.quiet = false; }
+  const nm = store === 'items' ? 'Items' : 'Parties';
+  await audLog('Import', store, null, `${nm} from ${XL.file} · mode ${XL.mode === 'update' ? 'Add + update matching name' : 'Add new only'} · Added ${c.new}; Updated ${c.update}; Skipped ${r.cnt.skip}; Errors ${r.cnt.error + fail}`, 'Import', `${nm} import`);
+  toast(`Imported ✓ ${c.new} added, ${c.update} updated`);
+  XL.res = null; XL.last = { ...c, skip: r.cnt.skip, error: r.cnt.error + fail }; vXl();
+}
+function vXl() {
+  hdr('Import / Export (Excel)', { back: true });
+  if (!can('masters')) { $('#main').innerHTML = emptyBox('🔒', 'Only the Owner or a Manager can import / export masters', ''); return; }
+  const R = XL.res, seg = (id, cur, opts) => `<div class="seg" id="${id}">${opts.map(([k, l]) => `<button type="button" data-v="${k}" class="${cur === k ? 'on' : ''}" onclick="segPick(this)">${l}</button>`).join('')}</div>`;
+  const stC = { new: 'gr', update: '', skip: 'mu', error: 'rd' }, stL = { new: 'New', update: 'Update', skip: 'Skip', error: 'Error' };
+  $('#main').innerHTML = `<div class="sect">Export</div><div class="card">
+  <div class="kv"><span>Items</span><b>${S.items.length}</b></div><div class="btns" style="margin:6px 0 12px"><button class="btn sec sm" id="xl_expItems" onclick="xlDownload('items')">⬇ Items (.xlsx)</button><button class="btn ghost sm" id="xl_tplItems" onclick="xlDownload('items',1)">Blank template</button></div>
+  <div class="kv"><span>Parties</span><b>${S.parties.length}</b></div><div class="btns" style="margin-top:6px"><button class="btn sec sm" id="xl_expParties" onclick="xlDownload('parties')">⬇ Parties (.xlsx)</button><button class="btn ghost sm" id="xl_tplParties" onclick="xlDownload('parties',1)">Blank template</button></div></div>
+  <div class="sect">Import</div><div class="card">
+  <div class="f"><label>What to import</label>${seg('xl_kind', XL.kind, [['items', 'Items'], ['parties', 'Parties']])}</div>
+  <div class="f"><label>If the name already exists</label>${seg('xl_mode', XL.mode, [['add', 'Add new only'], ['update', 'Add + update matching name']])}</div>
+  <label class="btn full" style="margin:0" id="xl_pickL">📂 Choose .xlsx or .csv file<input type="file" id="xl_file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden onchange="xlPick(this)"></label>
+  <p class="mu" style="font-size:12px;margin:8px 0 0">First row must be the column headers (download the blank template). Names are matched without caring about capital letters. GST % allowed: ${GSTR.join(', ')}. Blank cells keep the existing value when updating.</p></div>
+  ${XL.last && !R ? `<div class="card" id="xl_done" style="font-size:13px">Last import: <b>${XL.last.new}</b> added · <b>${XL.last.update}</b> updated · ${XL.last.skip} skipped · ${XL.last.error} errors</div>` : ''}
+  ${R ? `<div class="sect">Preview — ${esc(XL.file)}</div><div class="grid2" id="xl_counts" style="grid-template-columns:repeat(4,1fr)">${['new', 'update', 'skip', 'error'].map(k => `<div class="stat ${k === 'error' ? 'r' : k === 'new' ? 'g' : ''}"><div class="l">${stL[k]}</div><div class="v" id="xl_c_${k}">${R.cnt[k]}</div></div>`).join('')}</div>
+  <div class="tblw"><table class="t" id="xl_tbl"><thead><tr><th>Row</th><th>Name</th><th>Status</th><th>Detail</th></tr></thead><tbody>${R.rows.slice(0, 300).map(x => `<tr data-row="${x.n}" data-st="${x.st}"><td>${x.n}</td><td>${esc(x.name || '—')}</td><td class="${stC[x.st]}"><b>${stL[x.st]}</b></td><td style="white-space:normal;font-size:12px">${esc(x.msg)}</td></tr>`).join('')}</tbody></table></div>
+  ${R.rows.length > 300 ? `<p class="mu" style="font-size:12px">Showing first 300 of ${R.rows.length} rows.</p>` : ''}
+  <div class="btns" style="margin-bottom:12px"><button class="btn" id="xl_go" onclick="xlGo()" ${R.cnt.new + R.cnt.update ? '' : 'disabled'}>Import ${R.cnt.new + R.cnt.update} row${R.cnt.new + R.cnt.update === 1 ? '' : 's'}</button>${R.cnt.error ? `<button class="btn ghost" id="xl_err" onclick="xlErrCsv()">⬇ Error list</button>` : ''}<button class="btn ghost" id="xl_cancel" onclick="XL.res=null;vXl()">Cancel</button></div>` : ''}`;
+  $('#xl_kind').onseg = v => { XL.kind = v; XL.res = null; vXl(); };
+  $('#xl_mode').onseg = v => { XL.mode = v; if (XL.res && XL.raw) XL.res = xlValidate(XL.kind, XL.raw, v); vXl(); };
+}
+
 /* ================= More ================= */
 function vMore() {
   hdr('More', { right: searchBtn() });
-  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
+  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
   $('#main').innerHTML = `<div class="mgrid">${m.map(([h, i, l]) => `<button onclick="go('${h}')"><span class="i">${i}</span>${l}</button>`).join('')}</div>
   <div class="card"><h3>New Entry</h3><div class="btns"><button class="btn" onclick="go('new/sale')">+ Sales Invoice</button><button class="btn sec" onclick="go('new/purchase')">+ Purchase Bill</button><button class="btn ghost" onclick="go('new/quote')">+ Quotation</button></div></div>
   <div class="card"><div class="kv"><span>Business</span><b>${esc(co().name)}</b></div><div class="kv"><span>Tax mode</span><span id="moreTax">${TAXMODES.find(x => x[0] === taxMode())[1]}</span></div>${isGstCo() ? `<div class="kv"><span>GSTIN</span><span>${esc(co().gstin || '—')}</span></div>` : ''}<div class="kv"><span>Data</span><span>${S.items.length} items · ${S.parties.length} parties · ${S.vouchers.length} entries</span></div></div>`;
@@ -3870,6 +4099,7 @@ function vSettings() {
   <p class="mu" style="font-size:12px;margin:0 0 10px">Switching tax mode only affects new bills. Existing bills keep the tax they were created with.</p>
   <button class="btn full" id="s_save">Save Details</button></div>
   ${can('reports') ? `<div class="sect">Weekly Report</div><div class="card"><button class="btn ghost full" id="setWeekly" onclick="weeklySheet()">📊 Weekly report &amp; reminder day (${WK_DAYS[wkDayIdx()]})</button></div>` : ''}
+  ${can('masters') ? `<div class="sect">Items &amp; Parties</div><div class="card"><button class="btn ghost full" id="setXl" onclick="go('xl')">📥 Import / Export (Excel)</button></div>` : ''}
   ${mcSettingsHTML()}
   ${expSettingsHTML()}
   <div class="sect">Security</div><div class="card"><div class="kv"><span>App PIN Lock</span><b id="pinState">${S.settings.pin ? 'ON 🔒' : 'OFF'}</b></div>
@@ -5220,6 +5450,7 @@ function routeAllowed(a, b) {
     case 'compliance': return can('reports');
     case 'approvals': return ROLE() !== 'ca' && ROLE() !== 'viewer';
     case 'fa': return can('reports');
+    case 'xl': return can('masters');
     case 'queries': return can('query');
     default: return true;
   }
