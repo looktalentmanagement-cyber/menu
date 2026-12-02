@@ -374,7 +374,7 @@ async function audLog(act, store, rec, ch, rt, ref) {
 // settings diff grouped: ledgers / opening balances / period lock / other settings
 async function audSettings() {
   const prev = AUD.snap || {}, cur = S.settings; AUD.snap = clone(cur);
-  const grp = k => /^boms/.test(k) ? 'BOM' : /^(ledgers|expCats)/.test(k) ? 'Ledger' : /^(accOpen|company\.openCash)/.test(k) ? 'Opening balance' : /^(lockDate|gstFiled)/.test(k) ? 'Period lock' : 'Settings';
+  const grp = k => /^boms/.test(k) ? 'BOM' : /^budgets/.test(k) ? 'Budget' : /^loans/.test(k) ? 'Loan' : /^(ledgers|expCats)/.test(k) ? 'Ledger' : /^(accOpen|company\.openCash)/.test(k) ? 'Opening balance' : /^(lockDate|gstFiled)/.test(k) ? 'Period lock' : 'Settings';
   const A = audFlat(prev, '', {}), B = audFlat(cur, '', {}), G = {};
   for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) { const g = grp(k); (G[g] = G[g] || [{}, {}]); const ub = o => (o && typeof o === 'object' && !Array.isArray(o) && 'big' in o) ? (o.big || '') : o; if (k in A) setPath(G[g][0], k, ub(A[k])); if (k in B) setPath(G[g][1], k, ub(B[k])); }
   for (const [g, [x, y]] of Object.entries(G)) {
@@ -1049,6 +1049,10 @@ function route() {
       case 'payroll': return vPayroll(q);
       case 'emp': return vEmpForm(b);
       case 'payslip': return vPayslip(b, c);
+      case 'budget': return vBudget();
+      case 'cheques': return vCheques();
+      case 'loans': return vLoans();
+      case 'loan': return b === 'new' ? vLoanForm(q) : vLoan(b);
       default: go('home');
     }
   } catch (e) { console.warn(e); $('#main').innerHTML = emptyBox('⚠️', 'Something went wrong', esc(e.message)); }
@@ -1131,6 +1135,7 @@ function vHome() {
   ${mcHomeCard()}
   ${wkHomeCard()}
   ${cmpHomeCard()}
+  ${budHomeCard()}
   ${expHomeCard()}
   ${remHomeCard()}
   <div class="search" onclick="go('search')">${ICON.search}<input placeholder="Search party, item, invoice..." readonly onfocus="go('search')"></div>
@@ -2634,7 +2639,7 @@ async function prFile(kind) {
 /* ================= More ================= */
 function vMore() {
   hdr('More', { right: searchBtn() });
-  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ['labels', '🏷', 'Barcode Labels'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ...(canPay() ? [['payroll', '👷', 'Payroll']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
+  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ['labels', '🏷', 'Barcode Labels'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ...(canPay() ? [['payroll', '👷', 'Payroll']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ...(can('reports') ? [['budget', '📊', 'Budgets'], ['cheques', '🧾', 'Cheque Register'], ['loans', '🏦', 'Loans / EMI']] : []), ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
   $('#main').innerHTML = `<div class="mgrid">${m.map(([h, i, l]) => `<button onclick="go('${h}')"><span class="i">${i}</span>${l}</button>`).join('')}</div>
   <div class="card"><h3>New Entry</h3><div class="btns"><button class="btn" onclick="go('new/sale')">+ Sales Invoice</button><button class="btn sec" onclick="go('new/purchase')">+ Purchase Bill</button><button class="btn ghost" onclick="go('new/quote')">+ Quotation</button></div></div>
   <div class="card"><div class="kv"><span>Business</span><b>${esc(co().name)}</b></div><div class="kv"><span>Tax mode</span><span id="moreTax">${TAXMODES.find(x => x[0] === taxMode())[1]}</span></div>${isGstCo() ? `<div class="kv"><span>GSTIN</span><span>${esc(co().gstin || '—')}</span></div>` : ''}<div class="kv"><span>Data</span><span>${S.items.length} items · ${S.parties.length} parties · ${S.vouchers.length} entries</span></div></div>`;
@@ -3230,10 +3235,14 @@ function vView(id) {
     if (v.type === 'payin' || v.type === 'payout') { const p = party(v.partyId); rows.push(['Party', esc(p ? p.name : '-')], ['Amount', `<b>${inr(v.amount)}</b>`], ['Mode', esc(v.mode)], ['Reference', esc(v.ref || '-')]); }
     if (v.type === 'exp') { const sp = expSplit(v); rows.push(['Category', esc(v.category)], ['Amount', `<b>${inr(v.amount)}</b>`], ['Mode', esc(v.mode)]); if (v.vendor) rows.push(['Vendor', esc(v.vendor)]); if (v.vgstin) rows.push(['Vendor GSTIN', esc(v.vgstin)]); if (sp.gst) rows.push(['GST', inr(sp.gst)], ['GST credit claimable', inr(sp.itc)]); if (num(v.tds)) rows.push([`TDS deducted (${tdsSecOf(v)})`, inr(v.tds)], ['Paid to vendor', inr(r2(num(v.amount) - num(v.tds)))]); rows.push(['Business / Personal', sp.personal ? 'Personal (Drawings)' : sp.pct < 100 ? `${sp.pct}% business — ${inr(sp.biz)} expense, ${inr(sp.pers)} drawings` : 'Business']); if (v.km) rows.push(['Odometer / km', esc(v.km)]); if (v.photo) rows.push(['Bill photo', `<img id="vw_photo" src="${v.photo}" style="max-width:180px;border-radius:8px" onclick="openOv('<img src=&quot;'+this.src+'&quot; style=&quot;max-width:100%&quot;>',1)">`]); }
     if (v.entries) { v.entries.forEach(e => rows.push([esc(accName(e.a)), e.dr ? `Dr ${inr(e.dr)}` : `Cr ${inr(e.cr)}`])); if (v.narration) rows.push(['Narration', esc(v.narration)]); }
+    if (CHQ_T.includes(v.type)) rows.push(...chqViewRows(v));
+    if (v.bounceOf) rows.push(['Bounced cheque', vch(v.bounceOf) ? `<a href="#/v/${v.bounceOf}" id="bnOrig">${esc(VT[vch(v.bounceOf).type].hi)} ${esc(vch(v.bounceOf).no)}</a>` : '<span class="mu">(deleted entry)</span>']);
+    if (v.loanId) { const L = loanById(v.loanId); rows.push(['Loan', L ? `<a href="#/loan/${L.id}">${esc(L.lender)}</a>${v.emiNo ? ' · EMI ' + v.emiNo : ' · loan amount'}` : '<span class="mu">(deleted loan)</span>']); }
     if (v.type === 'prod') { const o = item(v.outItem); if (v.bomId) rows.push(['From BOM', bomById(v.bomId) ? `<a href="#/bom/${v.bomId}" id="prBom">${esc(bomLabel(bomById(v.bomId)))}</a>` : '<span class="mu">(deleted BOM)</span>']); if (gdMulti() && v.godown) rows.push(['Godown', esc(gdName(v.godown))]); rows.push(['Produced', `<b>${esc(o ? o.name : '?')}</b> — ${qf(v.outQty)} ${esc(o ? o.unit : '')}`]); (v.lines || []).forEach(l => { const it = item(l.itemId); rows.push(['Used', `${esc(it ? it.name : '?')} — ${qf(l.qty)} ${esc(it ? it.unit : '')}`]); }); }
     if (v.type === 'stx') { rows.push(['From godown', `<b id="stxFrom">${esc(gdName(v.from))}</b>`], ['To godown', `<b id="stxTo">${esc(gdName(v.to))}</b>`]); (v.lines || []).forEach(l => { const it = item(l.itemId); rows.push(['Item', `${esc(it ? it.name : l.name || '?')} — ${qf(l.qty)} ${esc(it ? it.unit : l.unit || '')}${l.batch !== undefined ? ` <span class="mu">· Batch ${esc(batchLbl(l.batch))}</span>` : ''}`]); }); if (v.narration) rows.push(['Narration', esc(v.narration)]); }
     rows.unshift(['Date', fd(v.date)], ['No', esc(v.no)]); if (v.note) rows.push(['Note', esc(v.note)]);
     h += `<div class="card">${rows.map(([k, x]) => `<div class="kv"><span>${k}</span><span style="text-align:right">${x}</span></div>`).join('')}</div>
+    ${chqIs(v) && chqActBtns(v) ? `<div class="btns" id="chqActs" style="margin-bottom:10px">${chqActBtns(v)}</div>` : ''}
     <div class="btns">${v.type === 'payin' || v.type === 'payout' ? `<button class="btn ghost" onclick="shareV('${v.id}')">💬 WhatsApp</button>` : ''}<button class="btn sec" onclick="go('edit/${v.id}')">✎ Edit</button><button class="btn dan" onclick="delV('${v.id}')">🗑 Delete</button></div>`;
   }
   const lk = lockErr(v), hist = S.audit.filter(a => a.rid === v.id).length;
@@ -3362,17 +3371,21 @@ function vPayForm(type, existing, q) {
   $('#main').innerHTML = `<div class="card">
   <button class="pickbtn" id="pf_party">${p ? `<div class="av">${esc(initials(p.name))}</div><div class="m"><div class="t">${esc(p.name)}</div><div class="s">Current balance: ${inr(Math.abs(C.bal.get(p.id) || 0))} ${(C.bal.get(p.id) || 0) >= 0 ? 'receivable' : 'payable'}</div></div>` : `<div class="av">+</div><div class="m"><div class="t">Select party *</div></div>`}<span class="mu">›</span></button>
   <div class="f" style="margin-top:12px"><label>Amount (₹) *</label><input id="pf_amount" inputmode="decimal" value="${v.amount}" style="font-size:22px;font-weight:700"></div>
-  <div class="f"><label>Mode</label><div class="seg" id="pf_mode">${MODES.map(m => `<button type="button" data-v="${m}" class="${v.mode === m ? 'on' : ''}" onclick="segPick(this)">${m}</button>`).join('')}</div></div>
+  <div class="f"><label>Mode</label><div class="seg" id="pf_mode">${MODES.map(m => `<button type="button" data-v="${m}" class="${v.mode === m ? 'on' : ''}" onclick="segPick(this)">${m === 'Bank' ? 'UPI / Bank' : m}</button>`).join('')}</div></div>
+  <div id="pf_inst">${instFields('pf', v.mode, v.inst)}</div>
   <div class="f2"><div class="f"><label>Date</label><input type="date" id="pf_date" value="${v.date}"></div><div class="f"><label>Receipt No</label><input id="pf_no" value="${esc(v.no)}"></div></div>
   <div class="f"><label>Reference (Cheque no / Bill no)</label><input id="pf_ref" value="${esc(v.ref)}"></div>
   <div class="f"><label>Note</label><input id="pf_note" value="${esc(v.note)}"></div></div>
   <p class="mu" style="font-size:12px;margin:0 4px">This is only a bookkeeping entry — no payment is processed.</p>`;
   savebar(`<button class="btn full ${type === 'payin' ? 'ok' : ''}" id="pf_save">Save</button>`);
-  const rd = () => { v.amount = $('#pf_amount').value; v.date = $('#pf_date').value; v.no = $('#pf_no').value.trim(); v.ref = $('#pf_ref').value.trim(); v.note = $('#pf_note').value.trim(); v.mode = segVal('pf_mode') || 'Cash'; };
+  const rd = () => { v.amount = $('#pf_amount').value; v.date = $('#pf_date').value; v.no = $('#pf_no').value.trim(); v.ref = $('#pf_ref').value.trim(); v.note = $('#pf_note').value.trim(); v.mode = segVal('pf_mode') || 'Cash'; const ins = instRead('pf', v.mode, v.inst, v.date); if (ins) v.inst = ins; else delete v.inst; };
+  $('#pf_mode').onseg = m => { const ins = instRead('pf', v.mode, v.inst, $('#pf_date').value); if (ins) v.inst = { ...(v.inst || {}), ...ins, mode: ins.mode }; v.mode = m; $('#pf_inst').innerHTML = instFields('pf', m, v.inst && v.inst.mode === 'Cheque' && m !== 'Cheque' ? {} : v.inst); instPdcNote('pf'); };
+  instPdcNote('pf');
   $('#pf_party').onclick = () => { rd(); pickParty(null, pp => { v.partyId = pp.id; vPayForm(type, existing, q); }); };
   $('#pf_save').onclick = async () => {
     rd(); v.amount = r2(num(v.amount));
     if (!v.partyId) return toast('Select a party'); if (!(v.amount > 0)) return toast('Enter the amount'); if (!v.no) return toast('Enter the receipt number');
+    { const ie = instErr(v.inst); if (ie) return toast(ie); }
     if (S.vouchers.some(x => x.id !== v.id && x.type === v.type && x.no === v.no)) return toast(`${v.no} already exists`);
     await saveRec('vouchers', v); await bumpNo(type, v.no); toast('Payment entry saved ✓'); F = null; replaceTo('v/' + v.id); cmpCashNotice(v);
   };
@@ -4195,23 +4208,454 @@ function vAcvForm(type, existing) {
   <div id="acv_lines">${v.entries.map((e, i) => `<div class="line" data-i="${i}"><div class="hd"><b>Line ${i + 1}</b><button class="x" data-rm="${i}" aria-label="Remove">×</button></div><select data-k="a">${accOpts(e.a)}</select><div class="f2" style="margin-top:8px"><div><div class="lb">Debit (₹)</div><input data-k="dr" inputmode="decimal" value="${e.dr || ''}"></div><div><div class="lb">Credit (₹)</div><input data-k="cr" inputmode="decimal" value="${e.cr || ''}"></div></div></div>`).join('')}</div>
   <button class="btn sec full" id="acv_add" style="margin-bottom:12px">+ Add Line</button>
   <div class="card" id="acv_tot"></div>
+  ${type === 'rcpt' || type === 'pmt' ? `<div class="card" id="acv_instCard"><div class="f"><label>Instrument (optional)</label><select id="acv_imode"><option value="">—</option>${['Cash', 'UPI', 'NEFT', 'Cheque'].map(m => `<option value="${m}" ${(v.inst || {}).mode === m ? 'selected' : ''}>${m === 'NEFT' ? 'NEFT / RTGS / IMPS' : m}</option>`).join('')}</select></div><div id="acv_inst">${instFields('acv', (v.inst || {}).mode, v.inst)}</div></div>` : ''}
   <div class="card"><div class="f" style="margin:0"><label>Narration</label><textarea id="acv_nar" placeholder="Being ...">${esc(v.narration || '')}</textarea></div></div>`;
   savebar(`<button class="btn full" id="acv_save">Save ${esc(t.hi)}</button>`);
+  const im = $('#acv_imode'); if (im) { im.onchange = () => { $('#acv_inst').innerHTML = instFields('acv', im.value, v.inst); instPdcNote('acv'); }; instPdcNote('acv'); }
   const tot = () => { const D = r2(v.entries.reduce((s, e) => s + num(e.dr), 0)), C = r2(v.entries.reduce((s, e) => s + num(e.cr), 0)); $('#acv_tot').innerHTML = `<div class="kv"><span>Total Debit</span><b>${inr(D)}</b></div><div class="kv"><span>Total Credit</span><b>${inr(C)}</b></div><div class="kv"><span>Difference</span><b class="${D === C ? 'gr' : 'rd'}" id="acv_diff">${inr(Math.abs(D - C))}</b></div>`; };
-  const rd = () => { v.no = $('#acv_no').value.trim(); v.date = $('#acv_date').value || today(); v.narration = $('#acv_nar').value.trim(); };
+  const rd = () => { v.no = $('#acv_no').value.trim(); v.date = $('#acv_date').value || today(); v.narration = $('#acv_nar').value.trim(); const im = $('#acv_imode'); if (im) { const ins = im.value ? instRead('acv', im.value, v.inst, v.date) : null; if (ins) v.inst = ins; else delete v.inst; } };
   $$('#acv_lines .line').forEach(el => { const i = +el.dataset.i; $$('[data-k]', el).forEach(inp => { inp.oninput = inp.onchange = () => { v.entries[i][inp.dataset.k] = inp.value; tot(); }; }); $('[data-rm]', el).onclick = () => { rd(); v.entries.splice(i, 1); vAcvForm(type, existing); }; });
   $('#acv_add').onclick = () => { rd(); const D = r2(v.entries.reduce((s, e) => s + num(e.dr), 0)), C = r2(v.entries.reduce((s, e) => s + num(e.cr), 0)); v.entries.push({ a: '', dr: C > D ? r2(C - D) : '', cr: D > C ? r2(D - C) : '' }); vAcvForm(type, existing); };
   tot();
   $('#acv_save').onclick = async () => {
     rd();
     const rec = { ...v, entries: v.entries.filter(e => e.a || num(e.dr) || num(e.cr)).map(e => ({ a: e.a, dr: r2(num(e.dr)), cr: r2(num(e.cr)) })) };
-    const err = acvErr(rec); if (err) return toast(err);
+    const err = acvErr(rec) || instErr(rec.inst); if (err) return toast(err);
     if (!rec.no) return toast('Enter the voucher number');
     if (S.vouchers.some(x => x.id !== rec.id && x.type === rec.type && x.no === rec.no)) return toast(`${rec.no} already exists`);
     rec.amount = r2(rec.entries.reduce((s, e) => s + e.dr, 0));
     await saveRec('vouchers', rec); await bumpNo(type, rec.no); toast(`${t.hi} saved ✓`); F = null; replaceTo('v/' + rec.id); cmpCashNotice(rec);
   };
 }
+
+/* ================= Part F3: budgets, cheque register, loan / EMI register =================
+   Budgets: settings.budgets = { 'YYYY' (FY start year): [{ k, mode: 'a' | 'm', a, m: [12 amounts Apr..Mar] }] }
+     k = ledger id, 'g:<group>' or 'sales' (net sales target). Actuals come from periodMove() (postings), nothing stored.
+   Cheques: optional v.inst = { mode: 'Cash' | 'UPI' | 'NEFT' | 'Cheque', no, date, bank, drawn, st, dep, clr, bDate, bounceId } on
+     payin / payout / rcpt / pmt. Cleared date is also written to v.bankClr (Bank Reconciliation). Bounce = one journal
+     (v.bounceOf, auto 'bounce') that reverses the original entry, plus optional bank charges.
+   Loans: settings.loans = [{ id, dir: 'taken' | 'given', lender, kind, ledger, principal, rate, tenure, start, emiDay, emi, bank, note }]
+     EMI entries carry v.loanId + v.emiNo (auto 'emi'); loan amount entry v.emiNo = 0 (auto 'loan'). Paid = an EMI entry exists. */
+async function f3Ledger(id, name, group) { // fixed-id ledger, created once (same-name ledger in the same group reused)
+  const L = S.settings.ledgers || [];
+  if (L.some(l => l.id === id)) return id;
+  const ex = L.find(l => l.group === group && l.name.toLowerCase() === name.toLowerCase()); if (ex) return ex.id;
+  const taken = accList().some(l => l.name.toLowerCase() === name.toLowerCase());
+  S.settings.ledgers = [...L, { id, name: taken ? name + ' (auto)' : name, group }]; await saveSettings(); dirty(); return id;
+}
+const f3Pad = n => String(n).padStart(2, '0');
+
+/* ---------- 1. Budgets ---------- */
+const budFy = (d = today()) => fyStart(d).slice(0, 4);
+const budRows = fy => ((S.settings.budgets || {})[fy] || []);
+const budMonths = fy => Array.from({ length: 12 }, (_, i) => { const m = (3 + i) % 12 + 1, y = m < 4 ? +fy + 1 : +fy; return `${y}-${f3Pad(m)}`; });
+const budMi = (fy, d) => budMonths(fy).indexOf(String(d).slice(0, 7));
+function budKind(k) { if (k === 'sales') return 'I'; const g = k.startsWith('g:') ? k.slice(2) : grpOf(k); return (GROUPS.find(x => x[0] === g) || [])[2] === 'I' ? 'I' : 'E'; }
+function budLabel(k) { if (k === 'sales') return 'Sales target (net sales)'; if (k.startsWith('g:')) return grpName(k.slice(2)) + ' (whole group)'; return accName(k); }
+// budget of month i (0 = April); annual budgets are spread evenly, with the paise kept so 12 months add up to the annual figure
+function budMon(r, i) { if (r.mode === 'm') return r2(num((r.m || [])[i])); const a = num(r.a); return r2(r2(a * (i + 1) / 12) - r2(a * i / 12)); }
+const budYtd = (r, i) => r2(Array.from({ length: i + 1 }, (_, j) => budMon(r, j)).reduce((s, x) => s + x, 0));
+const budYear = r => budYtd(r, 11);
+function budActual(k, M, L) { // M = periodMove map (Dr +); income shown positive
+  let x = 0;
+  if (k === 'sales') { M.forEach((y, id) => { const g = grpOf(id, L); if (g === 'salesg' || g === 'salesretg') x += y; }); return r2(-x); }
+  if (k.startsWith('g:')) { const g = k.slice(2); M.forEach((y, id) => { if (grpOf(id, L) === g) x += y; }); }
+  else x = M.get(k) || 0;
+  return r2(budKind(k) === 'I' ? -x : x);
+}
+function budHeads() { // choices for a budget line
+  const L = accList(), out = [['sales', 'Sales target (net sales)']];
+  IE_G.forEach(g => out.push(['g:' + g, grpName(g) + ' (whole group)']));
+  L.filter(l => IE_G.includes(l.group)).sort((a, b) => a.name.localeCompare(b.name)).forEach(l => out.push([l.id, l.name + ' · ' + grpName(l.group)]));
+  return out;
+}
+const budPct = (x, b) => Math.abs(b) > 0.004 ? r2(x / b * 100) : null;
+function budReport(fy, mi) {
+  const ms = budMonths(fy), mon = ms[mi], mf = mon + '-01', mt = monthEnd(mf), L = accList();
+  const Mm = periodMove(mf, mt), My = periodMove(fy + '-04-01', mt);
+  const rows = budRows(fy).map(r => {
+    const kind = budKind(r.k), b = budMon(r, mi), a = budActual(r.k, Mm, L), yb = budYtd(r, mi), ya = budActual(r.k, My, L);
+    const v = r2(a - b), yv = r2(ya - yb);
+    return { k: r.k, name: budLabel(r.k), kind, b, a, v, vp: budPct(v, b), over: kind === 'E' && a > b + 0.004, short: kind === 'I' && a < b - 0.004, yb, ya, yv, yvp: budPct(yv, yb), yover: kind === 'E' && ya > yb + 0.004, yshort: kind === 'I' && ya < yb - 0.004, year: budYear(r) };
+  });
+  return { fy, mi, mon, from: mf, to: mt, rows };
+}
+function budHomeCard() {
+  if (!can('reports')) return '';
+  const t = today(), fy = budFy(t); if (!budRows(fy).length) return '';
+  let R; try { R = budReport(fy, budMi(fy, t)); } catch (e) { console.warn('budget', e); return ''; }
+  const ov = R.rows.filter(r => r.kind === 'E' && r.over); if (!ov.length) return '';
+  return `<div class="card" id="budBadge" onclick="go('budget')" style="cursor:pointer;border-left:4px solid #dc2626;display:flex;align-items:center;gap:8px">📊 <div style="flex:1"><b>Budget</b> · <span class="rd" id="budBadgeN">${ov.length} expense head${ov.length === 1 ? '' : 's'} over budget this month</span><div class="mu" style="font-size:12.5px">${ov.slice(0, 2).map(r => `${esc(r.name)}: ${inr(r.a)} of ${inr(r.b)}`).join(' · ')}</div></div></div>`;
+}
+let BUD = { fy: '', mi: -1, tab: 'rep', edit: null };
+const budFyLbl = fy => `FY ${fy}-${String(+fy + 1).slice(2)}`;
+function budExportRows(R) {
+  const p = x => x === null ? '' : x;
+  return [['Head', 'Type', 'Budget (month)', 'Actual (month)', 'Variance ₹', 'Variance %', 'Budget (YTD)', 'Actual (YTD)', 'YTD variance ₹', 'YTD variance %', 'Annual budget', 'Over budget'],
+    ...R.rows.map(r => [r.name, r.kind === 'I' ? 'Income' : 'Expense', r.b, r.a, r.v, p(r.vp), r.yb, r.ya, r.yv, p(r.yvp), r.year, r.over || r.yover ? 'Yes' : r.short || r.yshort ? 'Short' : ''])];
+}
+function budFile(kind) {
+  if (!can('reports')) return denyToast();
+  const R = budReport(BUD.fy, BUD.mi), nm = `Budget_vs_Actual_${R.mon}`;
+  if (kind === 'xlsx') download(nm + '.xlsx', xlsxBlob('Budget vs Actual', budExportRows(R)));
+  else download(nm + '.csv', toCSV([[`Budget vs actual — ${CMP_MON[+R.mon.slice(5) - 1]} ${R.mon.slice(0, 4)} and year to date (${budFyLbl(R.fy)})`], [co().name || ''], [], ...budExportRows(R)]), 'text/csv;charset=utf-8');
+  toast('File is downloading');
+}
+function vBudget() {
+  hdr('Budgets', { back: true });
+  const t = today(); if (!BUD.fy) BUD.fy = budFy(t); if (BUD.mi < 0) BUD.mi = Math.max(0, budMi(BUD.fy, t));
+  const ed = can('masters'), fys = [...new Set([+budFy(t) + 1, ...fyList(), ...Object.keys(S.settings.budgets || {}).map(Number)])].sort((a, b) => b - a);
+  if (!ed && BUD.tab === 'set') BUD.tab = 'rep';
+  const ms = budMonths(BUD.fy);
+  const top = `<div class="card"><div class="f2"><div class="f"><label>Financial year</label><select id="bud_fy">${fys.map(y => `<option value="${y}" ${String(y) === String(BUD.fy) ? 'selected' : ''}>${budFyLbl(y)}</option>`).join('')}</select></div>
+  <div class="f"><label>Month</label><select id="bud_mon">${ms.map((m, i) => `<option value="${i}" ${i === BUD.mi ? 'selected' : ''}>${CMP_MON[+m.slice(5) - 1]} ${m.slice(0, 4)}</option>`).join('')}</select></div></div></div>
+  <div class="seg" id="bud_tabs" style="margin-bottom:10px"><button type="button" data-v="rep" class="${BUD.tab === 'rep' ? 'on' : ''}" onclick="segPick(this)">Budget vs Actual</button>${ed ? `<button type="button" data-v="set" class="${BUD.tab === 'set' ? 'on' : ''}" onclick="segPick(this)">Set budgets</button>` : ''}</div>`;
+  let body = '';
+  if (BUD.tab === 'rep') {
+    const R = budReport(BUD.fy, BUD.mi), mn = `${CMP_MON[+R.mon.slice(5) - 1]} ${R.mon.slice(0, 4)}`;
+    const pc = x => x === null ? '—' : (x > 0 ? '+' : '') + x.toFixed(1) + '%';
+    const sg = x => (x > 0 ? '+' : x < 0 ? '−' : '') + nfa(Math.abs(x));
+    const sec = (kind, title) => {
+      const rs = R.rows.filter(r => r.kind === kind); if (!rs.length) return '';
+      const T = k => r2(rs.reduce((s, r) => s + r[k], 0));
+      return `<div class="sect">${title}</div><div class="tblw"><table class="t bud" data-kind="${kind}"><thead><tr><th>Head</th><th class="n">Budget</th><th class="n">Actual</th><th class="n">Var ₹</th><th class="n">Var %</th><th class="n">YTD budget</th><th class="n">YTD actual</th><th class="n">YTD var ₹</th><th class="n">YTD var %</th></tr></thead><tbody>
+      ${rs.map(r => `<tr data-k="${esc(r.k)}" class="${r.over || r.yover ? 'ovr' : r.short || r.yshort ? 'shrt' : ''}" style="${r.over || r.yover ? 'background:#fef2f2' : r.short || r.yshort ? 'background:#fffbeb' : ''}"><td>${esc(r.name)}${r.over ? ' <span class="tag r">Over</span>' : r.short ? ' <span class="tag w">Short</span>' : ''}</td><td class="n">${nfa(r.b)}</td><td class="n">${nfa(r.a)}</td><td class="n ${r.over || r.short ? 'rd' : ''}">${sg(r.v)}</td><td class="n">${pc(r.vp)}</td><td class="n">${nfa(r.yb)}</td><td class="n">${nfa(r.ya)}</td><td class="n ${r.yover || r.yshort ? 'rd' : ''}">${sg(r.yv)}</td><td class="n">${pc(r.yvp)}</td></tr>`).join('')}
+      <tr style="font-weight:700"><td>Total</td><td class="n">${nfa(T('b'))}</td><td class="n">${nfa(T('a'))}</td><td class="n">${sg(r2(T('a') - T('b')))}</td><td class="n">${pc(budPct(r2(T('a') - T('b')), T('b')))}</td><td class="n">${nfa(T('yb'))}</td><td class="n">${nfa(T('ya'))}</td><td class="n">${sg(r2(T('ya') - T('yb')))}</td><td class="n">${pc(budPct(r2(T('ya') - T('yb')), T('yb')))}</td></tr></tbody></table></div>`;
+    };
+    const ov = R.rows.filter(r => r.over).length;
+    body = R.rows.length ? `<div class="grid2"><div class="stat ${ov ? 'r' : ''}"><div class="l">Expense heads over budget (${mn})</div><div class="v" id="budOver">${ov}</div></div><div class="stat"><div class="l">Heads with a budget</div><div class="v">${R.rows.length}</div></div></div>
+      <p class="mu" style="font-size:12.5px;margin:6px 4px">Variance = actual − budget. Expense over budget is red; income below target is amber. Year to date = 1 April to the end of ${mn}. Annual budgets are spread evenly over 12 months.</p>
+      ${sec('I', 'Income & sales target')}${sec('E', 'Expenses')}
+      <div class="btns" style="margin-top:8px"><button class="btn ghost sm" id="budCsv" onclick="budFile('csv')">⬇ CSV</button><button class="btn ghost sm" id="budXl" onclick="budFile('xlsx')">⬇ Excel</button></div>`
+      : emptyBox('📊', `No budget for ${budFyLbl(BUD.fy)}`, ed ? 'Set budgets for income and expense heads' : 'The Owner or Manager sets budgets', ed ? `<button class="btn" onclick="BUD.tab='set';vBudget()">Set budgets</button>` : '');
+  } else {
+    if (!BUD.edit || BUD.edit.fy !== BUD.fy) BUD.edit = { fy: BUD.fy, rows: clone(budRows(BUD.fy)) };
+    const E = BUD.edit.rows, H = budHeads();
+    body = `<p class="mu" style="font-size:12.5px;margin:0 4px 8px">Budget each income / expense ledger or a whole group for ${budFyLbl(BUD.fy)}, either one annual amount or month by month. The sales target uses net sales (sales less returns, before GST).</p>
+    <div id="bud_rows">${E.map((r, i) => `<div class="line" data-i="${i}"><div class="hd"><b>${esc(budLabel(r.k))}</b><button class="x" data-rm="${i}" aria-label="Remove">×</button></div>
+      <div class="seg" data-mode="${i}" style="margin-bottom:8px"><button type="button" data-v="a" class="${r.mode !== 'm' ? 'on' : ''}" onclick="segPick(this)">Annual</button><button type="button" data-v="m" class="${r.mode === 'm' ? 'on' : ''}" onclick="segPick(this)">Monthly</button></div>
+      ${r.mode === 'm' ? `<div class="f2" style="grid-template-columns:repeat(3,1fr);display:grid;gap:6px">${ms.map((m, j) => `<div><div class="lb">${CMP_MON[+m.slice(5) - 1]}</div><input inputmode="decimal" data-m="${j}" value="${num((r.m || [])[j]) || ''}" placeholder="0"></div>`).join('')}</div>`
+      : `<div class="f" style="margin:0"><label>Annual amount (₹)</label><input inputmode="decimal" data-a value="${num(r.a) || ''}" placeholder="0"></div>`}</div>`).join('')}</div>
+    <div class="card"><div class="f" style="margin:0"><label>Add a head</label><select id="bud_add"><option value="">Select ledger / group / sales target</option>${H.filter(([k]) => !E.some(r => r.k === k)).map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('')}</select></div></div>
+    ${budRows(String(+BUD.fy - 1)).length && !E.length ? `<button class="btn ghost full" id="bud_copy" style="margin-bottom:10px">Copy last year's budget</button>` : ''}`;
+  }
+  $('#main').innerHTML = top + body;
+  const fab = $('#fab'); if (fab) fab.remove();
+  if (BUD.tab === 'set') savebar(`<button class="btn full" id="bud_save">Save budgets</button>`);
+  $('#bud_fy').onchange = () => { budRead(); BUD.fy = $('#bud_fy').value; BUD.edit = null; BUD.mi = Math.max(0, budMi(BUD.fy, t)); vBudget(); };
+  $('#bud_mon').onchange = () => { budRead(); BUD.mi = +$('#bud_mon').value; vBudget(); };
+  $('#bud_tabs').onseg = k => { budRead(); BUD.tab = k; vBudget(); };
+  if (BUD.tab !== 'set') return;
+  $$('#bud_rows [data-mode]').forEach(el => { el.onseg = m => { budRead(); const r = BUD.edit.rows[+el.dataset.mode]; if (r.mode !== m) { if (m === 'm') r.m = Array.from({ length: 12 }, (_, j) => budMon(r, j)); else r.a = r2((r.m || []).reduce((s, x) => s + num(x), 0)); r.mode = m; } vBudget(); }; });
+  $$('#bud_rows [data-rm]').forEach(b => { b.onclick = () => { budRead(); BUD.edit.rows.splice(+b.dataset.rm, 1); vBudget(); }; });
+  $('#bud_add').onchange = () => { const k = $('#bud_add').value; if (!k) return; budRead(); BUD.edit.rows.push({ k, mode: 'a', a: 0 }); vBudget(); };
+  const cp = $('#bud_copy'); if (cp) cp.onclick = () => { BUD.edit.rows = clone(budRows(String(+BUD.fy - 1))); vBudget(); };
+  $('#bud_save').onclick = async () => { budRead(); const r = await budSave(BUD.fy, BUD.edit.rows); if (r !== true) return toast(r); BUD.edit = null; BUD.tab = 'rep'; toast('Budgets saved ✓'); vBudget(); };
+}
+function budRead() {
+  if (!BUD.edit || BUD.tab !== 'set') return;
+  $$('#bud_rows .line').forEach(el => { const r = BUD.edit.rows[+el.dataset.i]; if (!r) return; const a = $('[data-a]', el); if (a) r.a = a.value; const ms = $$('[data-m]', el); if (ms.length) { r.m = r.m || []; ms.forEach(x => { r.m[+x.dataset.m] = x.value; }); } });
+}
+async function budSave(fy, rows) {
+  if (!can('masters')) return 'Not allowed for your role';
+  if (!/^\d{4}$/.test(String(fy))) return 'Select the financial year';
+  const seen = new Set(), out = [];
+  for (const r of rows || []) {
+    if (!r.k) continue; if (seen.has(r.k)) return `${budLabel(r.k)} is added twice`; seen.add(r.k);
+    if (r.k !== 'sales' && !(r.k.startsWith('g:') ? IE_G.includes(r.k.slice(2)) : IE_G.includes(grpOf(r.k)))) return `${budLabel(r.k)} is not an income or expense head`;
+    if (r.mode === 'm') { const m = Array.from({ length: 12 }, (_, j) => r2(num((r.m || [])[j]))); if (m.some(x => x < 0 || !isFinite(x))) return `Budget amounts cannot be negative (${budLabel(r.k)})`; out.push({ k: r.k, mode: 'm', m }); }
+    else { const a = r2(num(r.a)); if (a < 0 || !isFinite(a)) return `Budget amounts cannot be negative (${budLabel(r.k)})`; out.push({ k: r.k, mode: 'a', a }); }
+  }
+  const B = { ...(S.settings.budgets || {}) }; if (out.length) B[fy] = out; else delete B[fy];
+  S.settings.budgets = B; await saveSettings(); dirty(); return true;
+}
+
+/* ---------- 2. Cheque register ---------- */
+const CHQ_T = ['payin', 'payout', 'rcpt', 'pmt'];
+const CHQ_ST = { pending: 'Pending', deposited: 'Deposited', cleared: 'Cleared', bounced: 'Bounced' };
+const chqIn = v => v.type === 'payin' || v.type === 'rcpt';
+const chqIs = v => CHQ_T.includes(v.type) && ((v.inst && v.inst.mode === 'Cheque') || (!v.inst && !v.entries && v.mode === 'Cheque'));
+function chqBankAcc(v) {
+  if (v.entries) { const e = v.entries.find(e => ledGroup(e.a) === 'bankg' && (chqIn(v) ? num(e.dr) : num(e.cr)) > 0) || v.entries.find(e => ledGroup(e.a) === 'bankg'); return e ? e.a : 'bank'; }
+  return moneyAcc(v.mode);
+}
+function chqAmt(v) { if (!v.entries) return r2(num(v.amount)); return r2(v.entries.filter(e => isMoney(e.a)).reduce((s, e) => s + (chqIn(v) ? num(e.dr) : num(e.cr)), 0)); }
+function chqParty(v) { if (!v.entries) { const p = party(v.partyId); return p ? p.name : '-'; } return v.entries.filter(e => !isMoney(e.a)).map(e => accName(e.a)).join(', ') || '-'; }
+const chqBounceJv = v => S.vouchers.find(x => x.bounceOf === v.id);
+function chqStat(v) {
+  if (chqBounceJv(v)) return 'bounced';
+  const i = v.inst || {}; if (i.st && i.st !== 'bounced' && CHQ_ST[i.st]) return i.st;
+  return (v.bankClr || {})[chqBankAcc(v)] ? 'cleared' : 'pending';
+}
+const chqClr = v => chqStat(v) === 'cleared' ? ((v.inst || {}).clr || (v.bankClr || {})[chqBankAcc(v)] || '') : '';
+const chqPdc = (v, d = today()) => !!(v.inst && v.inst.date && v.inst.date > d);
+function chqList() {
+  return S.vouchers.filter(chqIs).map(v => { const i = v.inst || {}; return { v, id: v.id, dir: chqIn(v) ? 'in' : 'out', no: i.no || '', cdate: i.date || v.date, bank: i.bank || '', drawn: i.drawn || '', party: chqParty(v), amt: chqAmt(v), st: chqStat(v), clr: chqClr(v), pdc: chqPdc(v), postd: !!(i.date && i.date > v.date) }; })
+    .sort((a, b) => b.cdate.localeCompare(a.cdate) || (b.v.createdAt || 0) - (a.v.createdAt || 0));
+}
+// form helpers: instrument fields for Payment In / Out (pre 'pf') and Receipt / Payment (pre 'acv')
+function instFields(pre, mode, inst) {
+  inst = inst || {};
+  if (mode === 'Bank' || mode === 'UPI' || mode === 'NEFT') { const m = inst.mode === 'UPI' || inst.mode === 'NEFT' ? inst.mode : mode === 'UPI' ? 'UPI' : 'NEFT'; return pre === 'acv' ? '' : `<div class="f"><label>Bank mode</label><div class="seg" id="${pre}_bmode"><button type="button" data-v="UPI" class="${m === 'UPI' ? 'on' : ''}" onclick="segPick(this)">UPI</button><button type="button" data-v="NEFT" class="${m === 'NEFT' ? 'on' : ''}" onclick="segPick(this)">NEFT / RTGS / IMPS</button></div></div>`; }
+  if (mode !== 'Cheque') return '';
+  return `<div class="f2"><div class="f"><label>Cheque no</label><input id="${pre}_chq" inputmode="numeric" maxlength="10" value="${esc(inst.no || '')}" placeholder="000123"></div><div class="f"><label>Cheque date</label><input type="date" id="${pre}_cdate" value="${esc(inst.date || '')}"></div></div>
+  <div class="f2"><div class="f"><label>Bank</label><input id="${pre}_cbank" value="${esc(inst.bank || '')}" placeholder="e.g. HDFC Bank"></div><div class="f"><label>Drawn on (branch)</label><input id="${pre}_cdrawn" value="${esc(inst.drawn || '')}" placeholder="e.g. Thane West"></div></div>
+  <div class="mu" id="${pre}_pdc" style="font-size:12px;margin:-4px 0 8px"></div>`;
+}
+function instRead(pre, mode, old, vdate) { // -> inst object or null (cash / none)
+  const keep = {}; if (old) ['st', 'dep', 'clr', 'bDate', 'bounceId'].forEach(k => { if (old[k] !== undefined) keep[k] = old[k]; });
+  if (mode === 'Bank') return { mode: segVal(pre + '_bmode') || (old && (old.mode === 'UPI' || old.mode === 'NEFT') ? old.mode : 'NEFT') };
+  if (mode === 'UPI' || mode === 'NEFT') return { mode };
+  if (mode !== 'Cheque') return mode === 'Cash' && pre === 'acv' ? { mode: 'Cash' } : null;
+  const g = id => { const el = $('#' + pre + '_' + id); return el ? el.value.trim() : ''; };
+  const o = { mode: 'Cheque', ...keep, no: g('chq'), date: g('cdate') || vdate || today(), bank: g('cbank'), drawn: g('cdrawn') };
+  Object.keys(o).forEach(k => { if (o[k] === '') delete o[k]; }); return o;
+}
+function instErr(inst) { if (!inst || inst.mode !== 'Cheque') return ''; if (inst.no && !/^\d{1,10}$/.test(inst.no)) return 'Cheque number should be digits only'; return ''; }
+function instPdcNote(pre) { const d = $('#' + pre + '_cdate'), n = $('#' + pre + '_pdc'); if (!d || !n) return; const f = () => { n.innerHTML = d.value && d.value > today() ? `<span class="tag w">Post-dated</span> Cheque date is after today — it shows in the Compliance calendar on ${fd(d.value)}.` : ''; }; d.oninput = d.onchange = f; f(); }
+function chqViewRows(v) {
+  const i = v.inst; if (!i && !chqIs(v)) return [];
+  const rows = []; if (i && i.mode && (v.entries || i.mode !== v.mode)) rows.push(['Instrument', esc(i.mode)]);
+  if (!chqIs(v)) return rows;
+  const st = chqStat(v), j = chqBounceJv(v);
+  if (i && i.no) rows.push(['Cheque no', `<b id="chqNo">${esc(i.no)}</b>`]);
+  if (i && i.date) rows.push(['Cheque date', `${fd(i.date)}${chqPdc(v) ? ' <span class="tag w" id="pdcTag">Post-dated</span>' : ''}`]);
+  if (i && i.bank) rows.push(['Bank', esc(i.bank) + (i.drawn ? ' · ' + esc(i.drawn) : '')]);
+  rows.push(['Cheque status', `<span class="tag ${st === 'bounced' ? 'r' : st === 'cleared' ? 'g' : 'w'}" id="chqSt">${CHQ_ST[st]}</span>${st === 'cleared' && chqClr(v) ? ' on ' + fd(chqClr(v)) : ''}${j ? ` — <a href="#/v/${j.id}" id="chqBj">${esc(j.no)}</a>` : ''}`]);
+  return rows;
+}
+function chqActBtns(v, sm) {
+  if (!chqIs(v) || !can('masters')) return '';
+  const st = chqStat(v), b = (k, l, cls) => `<button class="btn ${cls || 'ghost'} ${sm ? 'sm' : ''}" data-chq="${k}" onclick="event.stopPropagation();chqAct('${v.id}','${k}')">${l}</button>`;
+  if (st === 'bounced') return '';
+  return [st === 'pending' && chqIn(v) ? b('deposited', 'Deposited') : '', st !== 'cleared' ? b('cleared', '✓ Cleared', 'ok') : '', st !== 'pending' ? b('pending', 'Back to pending') : '', b('bounced', '✗ Bounced', 'dan')].join('');
+}
+async function chqSetStatus(id, st, date) {
+  if (!can('masters') || (clOn() && !can('write'))) return 'Not allowed for your role';
+  const v = vch(id); if (!v || !chqIs(v)) return 'Cheque not found';
+  const prev = chqStat(v); if (prev === 'bounced') return 'This cheque is marked bounced. Delete the bounce entry to change it.';
+  if (!CHQ_ST[st] || st === 'bounced') return 'Unknown status';
+  const rec = clone(v), acc = chqBankAcc(v); rec.inst = { mode: 'Cheque', ...(rec.inst || {}), st }; date = date || today();
+  if (st === 'cleared') { if (date < v.date) return 'Cleared date cannot be before the entry date'; rec.inst.clr = date; rec.bankClr = { ...(rec.bankClr || {}), [acc]: date }; }
+  else { delete rec.inst.clr; if (rec.bankClr && rec.bankClr[acc]) { rec.bankClr = { ...rec.bankClr }; delete rec.bankClr[acc]; } }
+  if (st === 'deposited') rec.inst.dep = date; else if (st === 'pending') delete rec.inst.dep;
+  try { await saveRec('vouchers', rec); } catch (e) { return e.message === 'locked' ? lockErr(rec, v) : e.message; }
+  await audLog('Cheque status', 'vouchers', rec, `Cheque ${rec.inst.no || '-'} (${chqParty(rec)}, ${inr(chqAmt(rec))}): ${CHQ_ST[prev]} → ${CHQ_ST[st]}${st === 'cleared' ? ' on ' + fd(date) + ' (also the bank date in Bank Reconciliation)' : st === 'deposited' ? ' on ' + fd(date) : ''}`);
+  return true;
+}
+const CHQ_CHG = ['bank_chg', 'Bank Charges', 'indexp'];
+async function chqBounce(id, o = {}) {
+  if (!can('masters') || (clOn() && !canV('jv'))) return 'Not allowed for your role';
+  const v = vch(id); if (!v || !chqIs(v)) return 'Cheque not found';
+  if (chqBounceJv(v)) return 'This cheque is already marked bounced';
+  const date = o.date || today(); if (date < v.date) return 'Bounce date cannot be before the entry date';
+  const chg = r2(num(o.charges)); if (chg < 0 || !isFinite(chg)) return 'Bank charges cannot be negative';
+  const P = postings(v); if (!P.length) return 'Nothing to reverse';
+  const bank = chqBankAcc(v), entries = P.map(e => ({ a: e.a, dr: r2(e.cr), cr: r2(e.dr) }));
+  if (chg > 0) { const ca = o.chgAcc || await f3Ledger(...CHQ_CHG); entries.push({ a: ca, dr: chg, cr: 0 }, { a: bank, dr: 0, cr: chg }); }
+  const i = v.inst || {}, no = i.no || '-';
+  const j = { id: uid(), type: 'jv', no: nextNo('jv', date), date, entries, amount: r2(entries.reduce((s, e) => s + e.dr, 0)), bounceOf: v.id, auto: 'bounce',
+    narration: `Being cheque no ${no}${i.date ? ' dated ' + fd(i.date) : ''} ${chqIn(v) ? 'received from' : 'issued to'} ${chqParty(v)} returned unpaid (bounced) — reverses ${VT[v.type].hi} ${v.no}${chg > 0 ? `; bank charges ${inr(chg)}` : ''}` };
+  try { await saveRec('vouchers', j); } catch (e) { return e.message === 'locked' ? lockErr(j) : e.message; }
+  await bumpNo('jv', j.no);
+  const rec = clone(v); rec.inst = { mode: 'Cheque', ...(rec.inst || {}), st: 'bounced', bDate: date, bounceId: j.id }; delete rec.inst.clr;
+  try { await saveRec('vouchers', rec); } catch (e) { console.warn('bounce mark', e); } // locked original: the bounce journal still marks it
+  await audLog('Cheque bounced', 'vouchers', rec, `Cheque ${no} of ${inr(chqAmt(v))} (${chqParty(v)}) bounced on ${fd(date)}; reversing journal ${j.no}${chg > 0 ? `, bank charges ${inr(chg)}` : ''}`);
+  return j;
+}
+async function chqAct(id, k) {
+  const v = vch(id); if (!v) return;
+  const done = () => { const a = parseHash().parts[0]; if (a === 'cheques' || a === 'v') render(); };
+  if (k === 'pending') { const r = await chqSetStatus(id, 'pending'); if (r !== true) return toast(r); toast('Marked pending'); return done(); }
+  if (k === 'deposited' || k === 'cleared') {
+    const def = k === 'cleared' ? (today() < v.date ? v.date : today()) : today();
+    sheet(k === 'cleared' ? 'Cheque cleared' : 'Cheque deposited', `<div class="f"><label>${k === 'cleared' ? 'Cleared on (bank date)' : 'Deposited on'}</label><input type="date" id="chq_d" value="${def}"></div>${k === 'cleared' ? '<p class="mu" style="font-size:12.5px">This date is also saved as the bank date in Bank Reconciliation.</p>' : ''}`, `<button class="btn full ${k === 'cleared' ? 'ok' : ''}" id="chq_ok">Save</button>`);
+    $('#chq_ok').onclick = async () => { const r = await chqSetStatus(id, k, $('#chq_d').value); if (r !== true) return toast(r); closeOv(); toast(k === 'cleared' ? 'Cheque cleared ✓' : 'Marked deposited ✓'); done(); };
+    return;
+  }
+  if (k === 'bounced') {
+    const L = accList().filter(l => l.group === 'indexp' || l.group === 'direxp');
+    sheet('Cheque bounced', `<p style="font-size:13.5px;margin-top:0">Cheque ${esc((v.inst || {}).no || '')} for <b>${inr(chqAmt(v))}</b> ${chqIn(v) ? 'from' : 'to'} ${esc(chqParty(v))}. A journal will reverse ${esc(VT[v.type].hi)} ${esc(v.no)}${chqIn(v) ? ' and the amount comes back as due from the party' : ''}.</p>
+    <div class="f"><label>Bounced on</label><input type="date" id="bn_d" value="${today() < v.date ? v.date : today()}"></div>
+    <div class="f2"><div class="f"><label>Bank charges (₹, optional)</label><input id="bn_chg" inputmode="decimal" placeholder="0"></div><div class="f"><label>Charges ledger</label><select id="bn_acc"><option value="">Bank Charges</option>${L.filter(l => l.id !== CHQ_CHG[0]).map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select></div></div>`, `<button class="btn dan full" id="bn_ok">Mark bounced</button>`);
+    $('#bn_ok').onclick = async () => { const r = await chqBounce(id, { date: $('#bn_d').value, charges: $('#bn_chg').value, chgAcc: $('#bn_acc').value }); if (!r || typeof r === 'string') return toast(r || 'Could not save'); closeOv(); toast(`Cheque marked bounced — ${r.no} posted`); done(); };
+  }
+}
+let CHQR = { tab: 'in', f: 'all' };
+function chqFile() {
+  if (!can('reports')) return denyToast();
+  const rows = chqList().map(c => [c.dir === 'in' ? 'Received' : 'Issued', c.no, fd(c.cdate), c.party, c.bank, c.drawn, c.amt, CHQ_ST[c.st], c.clr ? fd(c.clr) : '', c.pdc ? 'Yes' : '', `${VT[c.v.type].hi} ${c.v.no}`, fd(c.v.date)]);
+  download(`Cheque_register_${today()}.csv`, toCSV([['Direction', 'Cheque no', 'Cheque date', 'Party / account', 'Bank', 'Drawn on', 'Amount', 'Status', 'Cleared on', 'Post-dated', 'Entry', 'Entry date'], ...rows]), 'text/csv;charset=utf-8'); toast('File is downloading');
+}
+function vCheques() {
+  hdr('Cheque Register', { back: true });
+  const all = chqList(), L = all.filter(c => c.dir === CHQR.tab), show = L.filter(c => CHQR.f === 'all' || (CHQR.f === 'pdc' ? c.pdc : c.st === CHQR.f));
+  const sum = f => r2(L.filter(f).reduce((s, c) => s + c.amt, 0)), cnt = f => L.filter(f).length;
+  const open = c => c.st === 'pending' || c.st === 'deposited';
+  $('#main').innerHTML = `<div class="seg" id="chqTabs" style="margin-bottom:10px"><button type="button" data-v="in" class="${CHQR.tab === 'in' ? 'on' : ''}" onclick="segPick(this)">Received</button><button type="button" data-v="out" class="${CHQR.tab === 'out' ? 'on' : ''}" onclick="segPick(this)">Issued</button></div>
+  <div class="grid2"><div class="stat w"><div class="l">Not cleared yet</div><div class="v" id="chqOpen">${inr(sum(open))}</div></div><div class="stat ${cnt(c => c.st === 'bounced') ? 'r' : ''}"><div class="l">Bounced</div><div class="v" id="chqBnc">${cnt(c => c.st === 'bounced')}</div></div>
+  <div class="stat"><div class="l">Post-dated (cheque date after today)</div><div class="v" id="chqPdc">${cnt(c => c.pdc)}</div></div><div class="stat g"><div class="l">Cleared</div><div class="v">${inr(sum(c => c.st === 'cleared'))}</div></div></div>
+  <div class="seg wrap" id="chqF" style="margin:10px 0">${[['all', 'All'], ['pending', 'Pending'], ['deposited', 'Deposited'], ['cleared', 'Cleared'], ['bounced', 'Bounced'], ['pdc', 'Post-dated']].map(([k, l]) => `<button type="button" data-v="${k}" class="${CHQR.f === k ? 'on' : ''}" onclick="segPick(this)">${l}</button>`).join('')}</div>
+  <div class="list" id="chqList">${show.length ? show.map(c => `<div class="row" data-id="${c.id}" data-st="${c.st}" onclick="go('v/${c.id}')"><div class="av">${c.st === 'bounced' ? '✗' : c.st === 'cleared' ? '✓' : '🧾'}</div><div class="m"><div class="t">${esc(c.party)}${c.no ? ' · <span class="mu">No ' + esc(c.no) + '</span>' : ''}</div>
+    <div class="s">Cheque date ${fd(c.cdate)}${c.bank ? ' · ' + esc(c.bank) : ''}${c.drawn ? ', ' + esc(c.drawn) : ''} · ${esc(VT[c.v.type].hi)} ${esc(c.v.no)}</div>
+    <div class="s"><span class="tag ${c.st === 'bounced' ? 'r' : c.st === 'cleared' ? 'g' : 'w'}">${CHQ_ST[c.st]}</span>${c.clr ? ' on ' + fd(c.clr) : ''}${c.pdc ? ' <span class="tag w">Post-dated</span>' : ''}</div>
+    <div class="btns" style="margin-top:6px">${chqActBtns(c.v, true)}</div></div><div class="rt a ${c.dir === 'in' ? 'gr' : 'rd'}">${inr(c.amt)}</div></div>`).join('') : emptyBox('🧾', 'No cheques here', 'Choose Cheque as the mode on a payment or receipt and enter the cheque details')}</div>
+  <div class="btns" style="margin-top:10px"><button class="btn ghost sm" id="chqCsv" onclick="chqFile()">⬇ CSV</button><button class="btn ghost sm" onclick="go('brs')">🏦 Bank Reconciliation</button></div>`;
+  $('#chqTabs').onseg = k => { CHQR.tab = k; vCheques(); };
+  $('#chqF').onseg = k => { CHQR.f = k; vCheques(); };
+}
+function chqCal(from, to) { // post-dated cheques on the compliance calendar
+  if (!can('reports')) return [];
+  return chqList().filter(c => c.postd && c.st !== 'bounced' && c.cdate >= from && c.cdate <= to).map(c => ({ key: 'chq:' + c.id, id: 'chq', name: `Post-dated cheque ${c.dir === 'in' ? 'from' : 'to'} ${c.party}${c.no ? ' — No ' + c.no : ''}`, period: `${inr(c.amt)} · ${CHQ_ST[c.st]}`, due: c.cdate, sec: c.dir === 'in' ? 'Deposit on or after the cheque date (Cheque Register)' : 'Keep enough money in the bank (Cheque Register)', src: '', ext: '', done: c.st === 'cleared' }));
+}
+
+/* ---------- 3. Loan / EMI register ---------- */
+const loans = () => S.settings.loans || [];
+const loanById = id => loans().find(l => l.id === id);
+function emiCalc(P, rate, n) { P = num(P); n = Math.round(num(n)); const r = num(rate) / 1200; if (!(P > 0) || !(n > 0)) return 0; if (!r) return r2(P / n); const f = Math.pow(1 + r, n); return r2(P * r * f / (f - 1)); }
+function loanDue(start, k, day) { const y = +start.slice(0, 4), m0 = +start.slice(5, 7) - 1 + k, Y = y + Math.floor(m0 / 12), M = ((m0 % 12) + 12) % 12, dim = new Date(Y, M + 1, 0).getDate(); return `${Y}-${f3Pad(M + 1)}-${f3Pad(Math.min(day, dim))}`; }
+function loanSched(L) { // reducing balance; interest each month = balance × rate ÷ 12 (rounded to paise); last EMI clears the balance
+  const P = r2(num(L.principal)), r = num(L.rate) / 1200, n = Math.round(num(L.tenure)), E = r2(num(L.emi) || emiCalc(P, L.rate, n)), day = Math.round(num(L.emiDay)) || +String(L.start).slice(8, 10) || 1;
+  const rows = []; let b = P;
+  for (let k = 1; k <= n && b > 0.004; k++) { const int = r2(b * r); let pr = r2(E - int), emi = E; if (k === n || pr >= b) { pr = b; emi = r2(b + int); } b = r2(b - pr); rows.push({ k, due: loanDue(L.start, k, day), emi, int, pr, bal: b }); }
+  return { emi: E, rows, totInt: r2(rows.reduce((s, x) => s + x.int, 0)), totPay: r2(rows.reduce((s, x) => s + x.emi, 0)) };
+}
+const loanPaid = (L, k) => S.vouchers.find(v => v.loanId === L.id && v.emiNo === k);
+function loanInfo(L) {
+  const sc = loanSched(L), paid = sc.rows.filter(r => loanPaid(L, r.k)), next = sc.rows.find(r => !loanPaid(L, r.k));
+  const last = paid.length ? paid[paid.length - 1] : null, book = r2((accTotals().get(L.ledger) || 0) * (L.dir === 'given' ? 1 : -1));
+  return { sc, paid: paid.length, next, out: next ? r2(next.bal + next.pr) : 0, book, last };
+}
+function loanCal(from, to) {
+  if (!can('reports')) return []; const out = [];
+  for (const L of loans()) { const sc = loanSched(L); for (const r of sc.rows) if (r.due >= from && r.due <= to) out.push({ key: `emi:${L.id}:${r.k}`, id: 'emi', name: `EMI ${r.k}/${sc.rows.length} — ${L.lender}${L.dir === 'given' ? ' (to receive)' : ''}`, period: `${inr(r.emi)} (principal ${inr(r.pr)}, interest ${inr(r.int)})`, due: r.due, sec: 'Loans / EMI register', src: '', ext: '', done: !!loanPaid(L, r.k) }); }
+  return out;
+}
+function loanErr(d, old) {
+  if (!d.lender) return 'Enter the lender / borrower name';
+  if (!(num(d.principal) > 0)) return 'Enter the loan amount';
+  const rt = num(d.rate); if (!(rt >= 0 && rt <= 60)) return 'Interest rate should be between 0 and 60% a year';
+  const n = num(d.tenure); if (!(n >= 1 && n <= 480) || Math.round(n) !== n) return 'Tenure should be 1 to 480 months';
+  if (!/^\d{4}-\d\d-\d\d$/.test(d.start || '')) return 'Enter the loan start date';
+  const day = num(d.emiDay); if (!(day >= 1 && day <= 31) || Math.round(day) !== day) return 'EMI day should be 1 to 31';
+  if (!isMoney(d.bank) || d.bank === 'cash') return 'Select the bank account for EMIs';
+  const e = num(d.emi), int1 = r2(num(d.principal) * rt / 1200); if (d.emi !== '' && d.emi !== undefined && !(e > int1)) return `EMI must be more than the first month's interest (${inr(int1)})`;
+  if (old && loans().some(l => l.id === old.id) && S.vouchers.some(v => v.loanId === old.id && v.emiNo > 0) && (r2(num(d.principal)) !== r2(num(old.principal)) || d.start !== old.start)) return 'EMIs are already posted — the amount and start date cannot be changed';
+  return '';
+}
+async function loanSave(d, id) {
+  if (!can('masters') || (clOn() && !can('write'))) return 'Not allowed for your role';
+  const old = id ? loanById(id) : null; if (id && !old) return 'Loan not found';
+  d = { ...d, lender: String(d.lender || '').trim(), dir: d.dir === 'given' ? 'given' : 'taken', kind: d.kind === 'Unsecured' ? 'Unsecured' : 'Secured', bank: d.bank || 'bank' };
+  const er = loanErr(d, old); if (er) return er;
+  const rec = { ...(old || { id: 'ln_' + uid(), createdAt: Date.now() }), dir: old ? old.dir : d.dir, lender: d.lender, kind: d.kind, principal: r2(num(d.principal)), rate: r2(num(d.rate)), tenure: Math.round(num(d.tenure)), start: d.start, emiDay: Math.round(num(d.emiDay)), emi: d.emi === '' || d.emi === undefined ? emiCalc(d.principal, d.rate, d.tenure) : r2(num(d.emi)), bank: d.bank, note: String(d.note || '').trim() };
+  if (!rec.note) delete rec.note;
+  const Ls = [...(S.settings.ledgers || [])];
+  if (!old) {
+    let nm = rec.dir === 'given' ? `Loan to ${rec.lender}` : `${rec.kind} Loan — ${rec.lender}`; const base = nm; let i = 2;
+    while (accList().some(l => l.name.toLowerCase() === nm.toLowerCase())) nm = `${base} (${i++})`;
+    rec.ledger = 'l:' + uid(); Ls.push({ id: rec.ledger, name: nm, group: rec.dir === 'given' ? 'curassets' : 'loans', sub: rec.dir === 'given' ? 'Loans & advances given' : rec.kind });
+  } else { const li = Ls.findIndex(l => l.id === rec.ledger); if (li >= 0 && rec.dir === 'taken') Ls[li] = { ...Ls[li], sub: rec.kind }; }
+  S.settings.ledgers = Ls; S.settings.loans = old ? loans().map(l => l.id === rec.id ? rec : l) : [...loans(), rec];
+  await saveSettings(); dirty();
+  if (!old && d.post) { const r = await loanPostAmt(rec.id); if (r && typeof r === 'string') return r; }
+  return rec;
+}
+async function loanPostAmt(id) { // loan amount received (taken: Dr Bank, Cr Loan) or paid out (given: Dr Loan, Cr Bank) on the start date
+  const L = loanById(id); if (!L) return 'Loan not found'; if (loanPaid(L, 0)) return 'Loan amount entry already exists';
+  const given = L.dir === 'given', type = given ? 'pmt' : 'rcpt', P = r2(num(L.principal));
+  const v = { id: uid(), type, no: nextNo(type, L.start), date: L.start, entries: given ? [{ a: L.ledger, dr: P, cr: 0 }, { a: L.bank, dr: 0, cr: P }] : [{ a: L.bank, dr: P, cr: 0 }, { a: L.ledger, dr: 0, cr: P }], amount: P, loanId: L.id, emiNo: 0, auto: 'loan', narration: given ? `Being loan given to ${L.lender}` : `Being ${L.kind.toLowerCase()} loan received from ${L.lender}` };
+  try { await saveRec('vouchers', v); } catch (e) { return e.message === 'locked' ? lockErr(v) : e.message; }
+  await bumpNo(type, v.no); return v;
+}
+async function loanPostEmi(id, k, date) {
+  if (!can('masters') || (clOn() && !canV('pmt'))) return 'Not allowed for your role';
+  const L = loanById(id); if (!L) return 'Loan not found';
+  const sc = loanSched(L), r = sc.rows.find(x => x.k === k); if (!r) return 'No such EMI';
+  if (loanPaid(L, k)) return `EMI ${k} is already posted`;
+  const given = L.dir === 'given', type = given ? 'rcpt' : 'pmt';
+  const ia = given ? await f3Ledger('loan_intinc', 'Interest Received on Loan', 'indinc') : await f3Ledger('loan_int', 'Interest on Loan', 'indexp');
+  date = date || r.due;
+  const entries = (given ? [{ a: L.bank, dr: r.emi, cr: 0 }, { a: L.ledger, dr: 0, cr: r.pr }, { a: ia, dr: 0, cr: r.int }] : [{ a: L.ledger, dr: r.pr, cr: 0 }, { a: ia, dr: r.int, cr: 0 }, { a: L.bank, dr: 0, cr: r.emi }]).filter(e => e.dr || e.cr);
+  const v = { id: uid(), type, no: nextNo(type, date), date, entries, amount: r.emi, loanId: L.id, emiNo: k, auto: 'emi', narration: `Being EMI ${k} of ${sc.rows.length} ${given ? 'received from' : 'paid to'} ${L.lender} (principal ${inr(r.pr)}, interest ${inr(r.int)})` };
+  try { await saveRec('vouchers', v); } catch (e) { return e.message === 'locked' ? lockErr(v) : e.message; }
+  await bumpNo(type, v.no);
+  await audLog('Post EMI', 'vouchers', v, `${L.lender}: EMI ${k} of ${sc.rows.length} ${inr(r.emi)} = principal ${inr(r.pr)} + interest ${inr(r.int)}`);
+  return v;
+}
+async function loanDel(id) {
+  if (!can('masters')) return denyToast();
+  const L = loanById(id); if (!L) return;
+  const n = S.vouchers.filter(v => v.loanId === id || (v.entries || []).some(e => e.a === L.ledger)).length;
+  if (n) return ask(`${esc(L.lender)} has ${n} ${n === 1 ? 'entry' : 'entries'} (loan amount / EMIs). Delete them first.`, { ok: 'OK', cancel: 'Close' });
+  if (!(await ask(`Delete the loan from ${esc(L.lender)} and its ledger?`, { ok: 'Delete', danger: true }))) return;
+  S.settings.loans = loans().filter(l => l.id !== id); S.settings.ledgers = (S.settings.ledgers || []).filter(l => l.id !== L.ledger);
+  const o = { ...(S.settings.accOpen || {}) }; delete o[L.ledger]; S.settings.accOpen = o;
+  await saveSettings(); dirty(); toast('Loan deleted'); go('loans');
+}
+function loanRows(L) { const sc = loanSched(L); return [['EMI no', 'Due date', 'EMI', 'Interest', 'Principal', 'Balance', 'Paid'], ...sc.rows.map(r => [r.k, fd(r.due), r.emi, r.int, r.pr, r.bal, loanPaid(L, r.k) ? 'Yes' : '']), ['Total', '', sc.totPay, sc.totInt, r2(num(L.principal)), '', '']]; }
+function loanFile(id, kind) {
+  if (!can('reports')) return denyToast(); const L = loanById(id); if (!L) return;
+  const nm = `EMI_schedule_${L.lender.replace(/[^A-Za-z0-9]+/g, '_')}`;
+  if (kind === 'xlsx') download(nm + '.xlsx', xlsxBlob('EMI schedule', loanRows(L)));
+  else download(nm + '.csv', toCSV([[`EMI schedule — ${L.lender}: ${inr(L.principal)} at ${L.rate}% for ${L.tenure} months from ${fd(L.start)}`], [co().name || ''], [], ...loanRows(L)]), 'text/csv;charset=utf-8');
+  toast('File is downloading');
+}
+function vLoans() {
+  hdr('Loans / EMI', { back: true });
+  const ed = can('masters'), Ls = loans();
+  $('#main').innerHTML = `${ed ? `<div class="btns" style="margin-bottom:10px"><button class="btn" id="lnAdd" onclick="go('loan/new')">+ Add loan taken</button><button class="btn ghost" id="lnAddG" onclick="go('loan/new?dir=given')">+ Loan given</button></div>` : ''}
+  <div class="list" id="lnList">${Ls.length ? Ls.map(L => { const I = loanInfo(L); return `<div class="row" data-id="${L.id}" onclick="go('loan/${L.id}')"><div class="av">${L.dir === 'given' ? '↗' : '🏦'}</div><div class="m"><div class="t">${esc(L.lender)} <span class="mu" style="font-size:12px">· ${L.dir === 'given' ? 'Given' : esc(L.kind)}</span></div><div class="s">${inr(L.principal)} at ${L.rate}% · ${L.tenure} months · EMI ${inr(I.sc.emi)}</div><div class="s">${I.paid}/${I.sc.rows.length} paid${I.next ? ` · next ${fd(I.next.due)}${I.next.due < today() ? ' <span class="rd">overdue</span>' : ''}` : ' · <span class="gr">closed</span>'}</div></div><div class="rt"><div class="a">${inr(I.out)}</div><div class="mu" style="font-size:11px">outstanding</div></div></div>`; }).join('') : emptyBox('🏦', 'No loans yet', 'Add a term loan, vehicle loan or any EMI loan to see its schedule and post EMIs')}</div>`;
+}
+function vLoanForm(q = {}) {
+  if (!can('masters')) { denyToast(); return replaceTo('loans'); }
+  const id = q.id, L = id ? loanById(id) : null, given = L ? L.dir === 'given' : q.dir === 'given';
+  hdr(L ? 'Edit loan' : given ? 'Loan given' : 'Add loan', { back: true });
+  const banks = accList().filter(l => l.group === 'bankg'), d = L || { lender: '', kind: 'Secured', principal: '', rate: '', tenure: '', start: today(), emiDay: +today().slice(8, 10), emi: '', bank: 'bank' };
+  const locked = L && S.vouchers.some(v => v.loanId === L.id && v.emiNo > 0);
+  $('#main').innerHTML = `<div class="card">
+  <div class="f"><label>${given ? 'Borrower (given to) *' : 'Lender (bank / person) *'}</label><input id="ln_lender" value="${esc(d.lender)}" placeholder="${given ? 'e.g. Ravi Patil' : 'e.g. HDFC Bank'}"></div>
+  ${given ? '' : `<div class="f"><label>Type</label><div class="seg" id="ln_kind"><button type="button" data-v="Secured" class="${d.kind !== 'Unsecured' ? 'on' : ''}" onclick="segPick(this)">Secured</button><button type="button" data-v="Unsecured" class="${d.kind === 'Unsecured' ? 'on' : ''}" onclick="segPick(this)">Unsecured</button></div></div>`}
+  <div class="f2"><div class="f"><label>Loan amount (₹) *</label><input id="ln_p" inputmode="decimal" value="${d.principal}" ${locked ? 'disabled' : ''}></div><div class="f"><label>Interest % a year *</label><input id="ln_rate" inputmode="decimal" value="${d.rate}"></div></div>
+  <div class="f2"><div class="f"><label>Tenure (months) *</label><input id="ln_n" inputmode="numeric" value="${d.tenure}"></div><div class="f"><label>Start date *</label><input type="date" id="ln_start" value="${d.start}" ${locked ? 'disabled' : ''}></div></div>
+  <div class="f2"><div class="f"><label>EMI day of month</label><input id="ln_day" inputmode="numeric" value="${d.emiDay}"></div><div class="f"><label>Bank account</label><select id="ln_bank">${banks.map(b => `<option value="${esc(b.id)}" ${b.id === d.bank ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div></div>
+  <div class="f"><label>EMI (₹) <span class="mu">— worked out, you can change it</span></label><input id="ln_emi" inputmode="decimal" value="${L ? L.emi : ''}"><div class="mu" id="ln_emiCalc" style="font-size:12px;margin-top:4px"></div></div>
+  ${L ? '' : `<label class="ck"><input type="checkbox" id="ln_post" checked> <span>${given ? 'Post the payment of the loan amount (Dr loan, Cr bank) on the start date' : 'Post the loan amount received (Dr bank, Cr loan) on the start date'}</span></label>`}
+  <div class="f"><label>Note</label><input id="ln_note" value="${esc(d.note || '')}"></div></div>
+  <p class="mu" style="font-size:12px;margin:0 4px">A ledger is created ${given ? 'under Current Assets (loans & advances given)' : 'under Loans (Liability), marked secured or unsecured'}. EMI = P × r × (1+r)ⁿ ÷ ((1+r)ⁿ − 1), r = yearly rate ÷ 12.</p>`;
+  savebar(`<button class="btn full" id="ln_save">Save loan</button>`);
+  let emiTouched = !!L;
+  const calc = () => { const e = emiCalc($('#ln_p').value, $('#ln_rate').value, $('#ln_n').value); $('#ln_emiCalc').textContent = e ? `Standard EMI: ${inr(e)}` : ''; if (!emiTouched) $('#ln_emi').value = e || ''; };
+  ['#ln_p', '#ln_rate', '#ln_n'].forEach(s => { $(s).oninput = calc; }); $('#ln_emi').oninput = () => { emiTouched = true; }; calc();
+  $('#ln_save').onclick = async () => {
+    const dd = { dir: given ? 'given' : 'taken', lender: $('#ln_lender').value, kind: given ? 'Unsecured' : segVal('ln_kind') || 'Secured', principal: $('#ln_p').value, rate: $('#ln_rate').value, tenure: $('#ln_n').value, start: $('#ln_start').value, emiDay: $('#ln_day').value, emi: $('#ln_emi').value.trim(), bank: $('#ln_bank').value, note: $('#ln_note').value, post: !!($('#ln_post') && $('#ln_post').checked) };
+    const r = await loanSave(dd, L && L.id); if (!r || typeof r === 'string') return toast(r || 'Could not save');
+    toast('Loan saved ✓'); replaceTo('loan/' + r.id);
+  };
+}
+function vLoan(id) {
+  const L = loanById(id); if (!L) return go('loans');
+  hdr(L.lender, { back: true });
+  const I = loanInfo(L), ed = can('masters'), t = today();
+  $('#main').innerHTML = `<div class="card"><div class="kv"><span>Ledger</span><a href="#/r/ledger?acc=${accEnc(L.ledger)}">${esc(accName(L.ledger))}</a></div><div class="kv"><span>Type</span><span>${L.dir === 'given' ? 'Loan given (asset)' : esc(L.kind) + ' loan (liability)'}</span></div>
+  <div class="kv"><span>Loan amount</span><b>${inr(L.principal)}</b></div><div class="kv"><span>Interest</span><span>${L.rate}% a year, reducing balance</span></div><div class="kv"><span>Tenure</span><span>${L.tenure} months from ${fd(L.start)} · EMI on day ${L.emiDay}</span></div>
+  <div class="kv"><span>EMI</span><b id="lnEmi">${inr(I.sc.emi)}</b></div><div class="kv"><span>Total interest</span><span id="lnInt">${inr(I.sc.totInt)}</span></div><div class="kv"><span>Paid</span><span>${I.paid} of ${I.sc.rows.length}</span></div>
+  <div class="kv"><span>Outstanding (schedule)</span><b id="lnOut">${inr(I.out)}</b></div><div class="kv"><span>Balance in books</span><span id="lnBook">${inr(I.book)}</span></div>
+  ${loanPaid(L, 0) ? `<div class="kv"><span>Loan amount entry</span><a href="#/v/${loanPaid(L, 0).id}">${esc(loanPaid(L, 0).no)}</a></div>` : ''}</div>
+  ${ed ? `<div class="btns" style="margin-bottom:10px">${I.next ? `<button class="btn ok" id="lnPostNext" onclick="loanPostUI('${L.id}',${I.next.k})">Post EMI ${I.next.k} (${fd(I.next.due)})</button>` : ''}${!loanPaid(L, 0) ? `<button class="btn ghost sm" id="lnPostAmt" onclick="loanPostAmtUI('${L.id}')">Post loan amount entry</button>` : ''}<button class="btn ghost sm" onclick="go('loan/new?id=${L.id}')">✎ Edit</button><button class="btn dan sm" onclick="loanDel('${L.id}')">🗑 Delete</button></div>` : ''}
+  <div class="sect">Amortisation schedule</div>
+  <div class="tblw"><table class="t" id="lnTbl"><thead><tr><th>No</th><th>Due</th><th class="n">EMI</th><th class="n">Interest</th><th class="n">Principal</th><th class="n">Balance</th><th></th></tr></thead><tbody>
+  ${I.sc.rows.map(r => { const p = loanPaid(L, r.k); return `<tr data-k="${r.k}" data-paid="${p ? 1 : 0}"><td>${r.k}</td><td>${fd(r.due)}${!p && r.due < t ? ' <span class="rd">overdue</span>' : ''}</td><td class="n">${nfa(r.emi)}</td><td class="n">${nfa(r.int)}</td><td class="n">${nfa(r.pr)}</td><td class="n">${nfa(r.bal)}</td><td>${p ? `<a href="#/v/${p.id}" class="tag g">Paid · ${esc(p.no)}</a>` : ed ? `<button class="btn ghost sm" data-post="${r.k}" onclick="loanPostUI('${L.id}',${r.k})">Post EMI</button>` : ''}</td></tr>`; }).join('')}
+  <tr style="font-weight:700"><td>Total</td><td></td><td class="n">${nfa(I.sc.totPay)}</td><td class="n">${nfa(I.sc.totInt)}</td><td class="n">${nfa(L.principal)}</td><td></td><td></td></tr></tbody></table></div>
+  <div class="btns" style="margin-top:8px"><button class="btn ghost sm" id="lnCsv" onclick="loanFile('${L.id}','csv')">⬇ CSV</button><button class="btn ghost sm" id="lnXl" onclick="loanFile('${L.id}','xlsx')">⬇ Excel</button></div>`;
+}
+async function loanPostUI(id, k) {
+  const L = loanById(id); if (!L) return; const r = loanSched(L).rows.find(x => x.k === k); if (!r) return;
+  const prev = loanSched(L).rows.filter(x => x.k < k && !loanPaid(L, x.k)).length;
+  sheet(`Post EMI ${k}`, `<p style="font-size:13.5px;margin-top:0">${L.dir === 'given' ? 'Receipt' : 'Payment'}: ${L.dir === 'given' ? `Dr ${esc(accName(L.bank))} ${inr(r.emi)}; Cr ${esc(accName(L.ledger))} ${inr(r.pr)} + Cr Interest Received on Loan ${inr(r.int)}` : `Dr ${esc(accName(L.ledger))} ${inr(r.pr)} + Dr Interest on Loan ${inr(r.int)}; Cr ${esc(accName(L.bank))} ${inr(r.emi)}`}</p>${prev ? `<div class="warnbox" style="margin-bottom:8px">${prev} earlier EMI${prev === 1 ? ' is' : 's are'} not posted yet.</div>` : ''}<div class="f"><label>Date</label><input type="date" id="emi_d" value="${r.due}"></div>`, `<button class="btn ok full" id="emi_ok">Post EMI</button>`);
+  $('#emi_ok').onclick = async () => { const v = await loanPostEmi(id, k, $('#emi_d').value); if (!v || typeof v === 'string') return toast(v || 'Could not post'); closeOv(); toast(`EMI ${k} posted — ${v.no}`); render(); };
+}
+async function loanPostAmtUI(id) { const v = await loanPostAmt(id); if (!v || typeof v === 'string') return toast(v || 'Could not post'); toast('Loan amount entry posted — ' + v.no); render(); }
 
 /* ================= Reports ================= */
 const RANGE = { from: monthStart(), to: today(), p: 'month', touched: false };
@@ -5311,10 +5755,13 @@ function cmpCalendar(from, to, o = cmpOpts()) {
   }
   out.push(...ntCal(from, to));
   try { out.push(...prCal(from, to)); } catch (e) { console.warn('payroll calendar', e); }
+  try { out.push(...loanCal(from, to), ...chqCal(from, to)); } catch (e) { console.warn('loan / cheque calendar', e); }
   return out.sort((a, b) => a.due.localeCompare(b.due) || a.name.localeCompare(b.name));
 }
 async function cmpToggleDone(key, on) {
   if (key.startsWith('nt:')) return ntSetStatus(key.slice(3), on ? 'replied' : 'open');
+  if (key.startsWith('emi:')) { toast('Post the EMI from Loans / EMI — it is ticked when posted'); return; }
+  if (key.startsWith('chq:')) { toast('Mark the cheque cleared in the Cheque Register'); return; }
   const d = S.settings.compDone = { ...(S.settings.compDone || {}) };
   if (on) d[key] = today(); else delete d[key];
   await saveSettings();
@@ -6479,6 +6926,8 @@ function routeAllowed(a, b) {
     case 'fa': return can('reports');
     case 'ageing': return can('reports');
     case 'xl': return can('masters');
+    case 'budget': case 'cheques': case 'loans': return can('reports');
+    case 'loan': return b === 'new' ? can('masters') : can('reports');
     case 'payroll': case 'emp': case 'payslip': return canPay();
     case 'queries': return can('query');
     default: return true;
