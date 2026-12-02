@@ -146,6 +146,25 @@ table.t tr.tot td{font-weight:700;background:#fafbff}
 .steps i.on{background:var(--p)}
 .logo-prev{width:72px;height:72px;border-radius:12px;border:1px solid var(--bd);object-fit:contain;background:#fff}
 .chart text{font-size:10px;fill:#6b7280}
+.dch h3{margin:0 0 8px;font-size:15px}
+.dsvg{display:block;max-width:100%;overflow:visible}
+.dsvg text{font-size:10px;fill:#6b7280}
+.dsvg text.nm{font-size:11px;fill:#374151}
+.dsvg text.vl{font-size:10.5px;fill:#111827}
+.dsvg .ax{font-size:9.5px}
+.dsvg .gl{stroke:#e5e7eb;stroke-width:1}
+.dsvg .seg.z{display:none}
+.lg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;margin-top:6px;color:var(--tx)}
+.lg span{display:inline-flex;align-items:center;gap:5px}
+.lg i{display:inline-block;width:10px;height:10px;border-radius:3px}
+@media (prefers-color-scheme:dark){
+  .card.dch{background:#1f2433;border-color:#2d3345;color:#e5e7eb}
+  .card.dch h3,.card.dch .lg{color:#e5e7eb}
+  .card.dch .mu{color:#9ca3af}
+  .dch .dsvg text{fill:#9ca3af}
+  .dch .dsvg text.nm,.dch .dsvg text.vl{fill:#e5e7eb}
+  .dch .dsvg .gl{stroke:#3b4256}
+}
 .inv-wrap{background:#fff;border-radius:var(--r);border:1px solid #eef0f4;overflow:hidden;margin-bottom:12px}
 .inv-wrap .inv{width:680px;min-width:680px}
 #print{display:none}
@@ -998,7 +1017,8 @@ function route() {
       case 'stx': return b === 'new' ? vStxForm(null) : vStxList();
       case 'orders': return vOrders(q);
       case 'reports': return vReports();
-      case 'r': if (b === 'compliance') return vCompliance(q); if (q.acc) LEDGER_ACC = q.acc; return vReport(b);
+      case 'ageing': return vAgeing(q);
+      case 'r': if (b === 'compliance') return vCompliance(q); if (b === 'ageing') return vAgeing(q); if (q.acc) LEDGER_ACC = q.acc; return vReport(b);
       case 'accounts': return vAccounts();
       case 'brs': return vBrs();
       case 'tax': return vTax();
@@ -1101,6 +1121,7 @@ function vHome() {
   ${wkHomeCard()}
   ${cmpHomeCard()}
   ${expHomeCard()}
+  ${remHomeCard()}
   <div class="search" onclick="go('search')">${ICON.search}<input placeholder="Search party, item, invoice..." readonly onfocus="go('search')"></div>
   <div class="grid2">
     <div class="stat b" onclick="go('r/sales')"><div class="l">Today's Sales</div><div class="v" id="dTodaySale">${inr(todaySale)}</div></div>
@@ -1117,6 +1138,7 @@ function vHome() {
     <button onclick="go('exp/new')"><span class="i">💸</span>Expense</button>
   </div>
   <div class="card"><h3>Sales — Last 7 Days</h3><svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="7 day sales chart">${bars}<line x1="0" x2="${W}" y1="${H - 20}" y2="${H - 20}" stroke="#e5e7eb"/></svg></div>
+  ${dashHTML()}
   <div class="sect">Top 5 Items (this month)</div>
   <div class="list">${top.length ? top.map((x, i) => `<div class="row" style="cursor:default"><div class="av">${i + 1}</div><div class="m"><div class="t">${esc(x.name)}</div><div class="s">${qf(x.q)} ${esc(x.unit || '')} sold</div></div><div class="rt a">${inr(x.a)}</div></div>`).join('') : emptyBox('📦', 'No sales yet', 'Create your first bill — top items will show here')}</div>
   <div class="sect">Recent Entries</div>
@@ -1326,6 +1348,7 @@ function vPartyForm(id, q) {
   <div class="f2"><div class="f"><label>City</label><input id="p_city" value="${esc(p.city || '')}"></div><div class="f"><label>PIN Code</label><input id="p_pin" inputmode="numeric" maxlength="6" value="${esc(p.pin || '')}"></div></div>
   <div class="f"><label>Opening Balance (₹)</label><input id="p_ob" inputmode="decimal" value="${ob ? Math.abs(ob) : ''}" placeholder="0"></div>
   <div class="f"><div class="seg" id="p_obt">${[['r', 'Receivable (they owe you)'], ['p', 'Payable (you owe them)']].map(([k, l]) => `<button type="button" data-v="${k}" class="${(ob < 0 ? 'p' : 'r') === k ? 'on' : ''}" onclick="segPick(this)">${l}</button>`).join('')}</div></div>
+  <div class="f"><label>Credit days (bills due after)</label><input id="p_cred" inputmode="numeric" value="${num(p.credDays) || ''}" placeholder="0"><div class="mu" style="font-size:12px;margin-top:4px">Used for the due date in Ageing and payment reminders. 0 = due on the bill date.</div></div>
   ${isNew ? '' : `<button class="btn dan full" onclick="delParty('${p.id}')">Delete Party</button>`}</div>`;
   const sb = document.createElement('div'); sb.className = 'savebar'; sb.id = 'fab'; sb.innerHTML = `<button class="btn full" id="saveParty">Save</button>`; document.body.appendChild(sb);
   $('#saveParty').onclick = async () => {
@@ -1340,6 +1363,8 @@ function vPartyForm(id, q) {
     if (r.gstin && r.state !== r.gstin.slice(0, 2)) r.state = r.gstin.slice(0, 2);
     if (r.pin && !/^\d{6}$/.test(r.pin)) return toast('PIN code must be 6 digits');
     const amt = num($('#p_ob').value); r.openBal = segVal('p_obt') === 'p' ? -amt : amt;
+    const cdv = $('#p_cred').value.trim(); if (cdv && !/^\d+(\.\d+)?$/.test(cdv)) return toast('Credit days: enter a number 0 to 365');
+    r.credDays = Math.min(365, Math.max(0, Math.round(num(cdv)))); if (!r.credDays) delete r.credDays;
     await saveRec('parties', r); toast('Party saved ✓');
     if (q.ret === '1' && window.PENDING_PARTY_CB) { window.PENDING_RESULT = { cb: window.PENDING_PARTY_CB, r }; window.PENDING_PARTY_CB = null; goBack(); return; }
     if (isNew) replaceTo('p/' + r.id); else goBack();
@@ -1392,6 +1417,241 @@ function exportLedger(id) {
   const p = party(id); const rows = ledgerRows(id);
   download(`Ledger_${p.name.replace(/\W+/g, '_')}.csv`, toCSV([[`Ledger: ${p.name}`], ['Date', 'Detail', 'Debit', 'Credit', 'Balance', 'Dr/Cr'], ...rows.map(r => [fd(r.date), r.label, r.dr ? r2(r.dr) : '', r.cr ? r2(r.cr) : '', r2(Math.abs(r.bal)), r.bal > 0.004 ? 'Dr' : r.bal < -0.004 ? 'Cr' : ''])]), 'text/csv;charset=utf-8');
   toast('Excel file is downloading');
+}
+
+/* ================= Part F1: bill-wise ageing (debtors / creditors), payment reminders, dashboard charts =================
+   Ageing: each party's balance is matched to its newest open bills (receipts / payments adjust the oldest bills first = FIFO),
+   the same way the MSME tracker and the bank stock statement already do it. A bill's own payment (paid / TDS on the bill) is
+   taken off that bill first. Opening balance counts as one bill dated on the first entry in the books.
+   Due date = bill date + party credit days (default 0). compute()/stockAsOf()/invValue()/gdStock()/batchStock() untouched. */
+const AG_LBL = ['0-30 days', '31-60 days', '61-90 days', '91-180 days', 'Over 180 days'];
+const AG_COL = ['#10b981', '#84cc16', '#f59e0b', '#f97316', '#dc2626'];
+const agBucket = d => d <= 30 ? 0 : d <= 60 ? 1 : d <= 90 ? 2 : d <= 180 ? 3 : 4;
+const credDays = p => Math.max(0, Math.round(num(p && p.credDays)));
+function agBooksStart() { let m = ''; for (const v of S.vouchers) if (v.date && (!m || v.date < m)) m = v.date; return m; }
+function agParty(pid, side, asOf = today(), basis = 'bill') {
+  const p = party(pid); if (!p) return null;
+  const s = side === 'c' ? -1 : 1;
+  let lr; try { lr = ledgerRows(pid, asOf); } catch (e) { return null; }
+  const bal = r2(s * lr[lr.length - 1].bal);
+  const st0 = agBooksStart(), start = st0 && st0 < asOf ? st0 : asOf;
+  const items = [], ob = r2(s * num(p.openBal));
+  if (ob > 0.004) items.push({ opening: true, no: 'Opening balance', date: start, amt: ob, cap: ob, ord: -1 });
+  const vs = S.vouchers.filter(v => ((v.partyId === pid && VT[v.type] && VT[v.type].party) || (v.entries && v.entries.some(e => e.a === 'p:' + pid))) && v.date <= asOf);
+  for (const v of vs) {
+    const t = VT[v.type]; let x, cap;
+    if (v.entries) { x = r2(s * v.entries.filter(e => e.a === 'p:' + pid).reduce((a, e) => a + num(e.dr) - num(e.cr), 0)); cap = x; }
+    else { const amt = num(v.lines ? v.total : v.amount); x = r2(s * t.party * amt); cap = v.lines ? r2(x - num(v.paid) - num(v.tds)) : x; }
+    if (x <= 0.004 || cap <= 0.004) continue;
+    items.push({ v, id: v.id, no: v.type === 'purchase' ? (v.billNo || v.no) : v.no, kind: t.hi, date: v.date, amt: x, cap, ord: v.createdAt || 0 });
+  }
+  items.sort((a, b) => b.date.localeCompare(a.date) || b.ord - a.ord); // newest first
+  let rem = bal > 0 ? bal : 0; const open = [];
+  for (const it of items) { if (rem <= 0.004) break; const u = r2(Math.min(it.cap, rem)); rem = r2(rem - u); open.push({ ...it, open: u }); }
+  const cd = credDays(p), b = [0, 0, 0, 0, 0]; let nd = 0;
+  open.forEach(o => {
+    o.due = addDays(o.date, cd); o.bd = cmpDays(o.date, asOf); o.od = cmpDays(o.due, asOf);
+    o.days = basis === 'due' ? o.od : o.bd;
+    o.bk = basis === 'due' && o.days < 0 ? -1 : agBucket(o.days);
+    if (o.bk < 0) nd = r2(nd + o.open); else b[o.bk] = r2(b[o.bk] + o.open);
+  });
+  open.sort((a, c) => a.date.localeCompare(c.date) || a.ord - c.ord);
+  const total = r2(open.reduce((a, o) => a + o.open, 0));
+  const msmeOn = side === 'c' && !!p.msme && p.msmeCat !== 'medium', lim = msmeOn ? msmeLimit(p) : 0; // same limit as the MSME tracker: 15 days, or agreed days (max 45)
+  open.forEach(o => { o.msme = msmeOn && !o.opening && o.bd > lim; });
+  const msme = open.some(o => o.msme);
+  return { p, side, basis, asOf, bal, total, adv: bal < -0.004 ? r2(-bal) : 0, bills: open, b, nd, cd, msmeOn, msmeLim: lim, msme, maxOd: open.reduce((m, o) => Math.max(m, o.od), -1e9) };
+}
+function agReport(side = 'd', asOf = today(), basis = 'bill') {
+  const rows = [];
+  for (const p of S.parties) { const A = agParty(p.id, side, asOf, basis); if (A && A.total > 0.004) rows.push(A); }
+  rows.sort((a, c) => c.total - a.total || a.p.name.localeCompare(c.p.name));
+  const b = [0, 0, 0, 0, 0]; let nd = 0, total = 0;
+  rows.forEach(r => { r.b.forEach((x, i) => b[i] = r2(b[i] + x)); nd = r2(nd + r.nd); total = r2(total + r.total); });
+  return { side, asOf, basis, rows, b, nd, total, msme: rows.filter(r => r.msme).length };
+}
+let AG = { t: 'd', asOf: '', basis: 'bill' };
+function agSet(k, v) { AG[k] = v; if (k === 'basis') return render(); replaceTo(`ageing?t=${AG.t}${AG.asOf ? '&asOf=' + AG.asOf : ''}`); }
+const agSide = () => AG.t === 'c' ? 'c' : 'd';
+function agHead(A) { return ['Party', 'Phone', 'Credit days', 'Total', ...(A.basis === 'due' ? ['Not yet due'] : []), ...AG_LBL, ...(A.side === 'c' ? ['MSME past limit'] : [])]; }
+function agSumRows(A) {
+  const rows = A.rows.map(r => [r.p.name, r.p.phone || '', r.cd, r.total, ...(A.basis === 'due' ? [r.nd] : []), ...r.b, ...(A.side === 'c' ? [r.msme ? 'Yes' : ''] : [])]);
+  rows.push(['Total', '', '', A.total, ...(A.basis === 'due' ? [A.nd] : []), ...A.b, ...(A.side === 'c' ? [A.msme ? String(A.msme) : ''] : [])]);
+  return [agHead(A), ...rows];
+}
+function agBillRows(A) {
+  const H = ['Party', 'Bill', 'Bill date', 'Due date', A.basis === 'due' ? 'Days overdue' : 'Days old', 'Age', 'Bill amount', 'Outstanding', ...(A.side === 'c' ? ['MSME past limit'] : [])];
+  const rows = []; A.rows.forEach(r => r.bills.forEach(o => rows.push([r.p.name, o.no, fd(o.date), fd(o.due), o.days, o.bk < 0 ? 'Not yet due' : AG_LBL[o.bk], o.amt, o.open, ...(A.side === 'c' ? [o.msme ? `Yes (limit ${r.msmeLim} days)` : ''] : [])])));
+  return [H, ...rows];
+}
+function agFile(kind) {
+  if (!can('reports')) return denyToast();
+  const A = agReport(agSide(), AG.asOf || today(), AG.basis), nm = `Ageing_${A.side === 'c' ? 'Creditors' : 'Debtors'}`;
+  if (kind === 'xlsx') download(`${nm}_${A.asOf}.xlsx`, xlsxBlob(A.side === 'c' ? 'Creditors' : 'Debtors', agSumRows(A)));
+  else if (kind === 'bills') download(`${nm}_Bills_${A.asOf}.csv`, toCSV([[`${A.side === 'c' ? 'Creditors' : 'Debtors'} ageing — open bills as on ${fd(A.asOf)}`], [co().name || ''], [], ...agBillRows(A)]), 'text/csv;charset=utf-8');
+  else download(`${nm}_${A.asOf}.csv`, toCSV([[`${A.side === 'c' ? 'Creditors' : 'Debtors'} ageing as on ${fd(A.asOf)} (by ${A.basis === 'due' ? 'due date' : 'bill date'})`], [co().name || ''], [], ...agSumRows(A)]), 'text/csv;charset=utf-8');
+  toast('File is downloading');
+}
+function vAgeing(q = {}) {
+  if (q.t) AG.t = q.t === 'c' ? 'c' : 'd';
+  if (/^\d{4}-\d\d-\d\d$/.test(q.asOf || '')) AG.asOf = q.asOf;
+  if (q.p) return vAgeParty(q.p);
+  const asOf = AG.asOf || today(), side = agSide(), A = agReport(side, asOf, AG.basis), due = AG.basis === 'due';
+  hdr('Ageing', { back: true });
+  const bh = [...(due ? ['Not due'] : []), '0-30', '31-60', '61-90', '91-180', '>180'];
+  $('#main').innerHTML = `<div class="chips"><button class="chip ${side === 'd' ? 'on' : ''}" id="agTabD" onclick="agSet('t','d')">Debtors (receivable)</button><button class="chip ${side === 'c' ? 'on' : ''}" id="agTabC" onclick="agSet('t','c')">Creditors (payable)</button></div>
+  <div class="card"><div class="f2"><div class="f"><label>As on</label><input type="date" id="agAsOf" value="${asOf}" onchange="agSet('asOf',this.value)"></div><div class="f"><label>Age counted from</label><select id="agBasis" onchange="agSet('basis',this.value)"><option value="bill" ${!due ? 'selected' : ''}>Bill date</option><option value="due" ${due ? 'selected' : ''}>Due date (bill date + credit days)</option></select></div></div></div>
+  <div class="grid2"><div class="stat ${side === 'd' ? 'g' : 'r'}"><div class="l">Total ${side === 'd' ? 'receivable' : 'payable'}</div><div class="v" id="agTot">${inr(A.total)}</div></div>${due ? `<div class="stat"><div class="l">Not yet due</div><div class="v" id="agNd">${inr(A.nd)}</div></div>` : ''}${A.b.map((x, i) => `<div class="stat ${i >= 3 && x ? 'r' : ''}"><div class="l">${AG_LBL[i]}</div><div class="v agB" data-b="${i}">${inr(x)}</div></div>`).join('')}</div>
+  ${side === 'c' && A.msme ? `<div class="card" id="agMsmeNote" style="font-size:13px;border-left:4px solid #dc2626">⚠️ ${A.msme} MSME supplier${A.msme === 1 ? '' : 's'} with bills unpaid past the payment limit (15 days, or the agreed days up to 45). Late payment to micro / small suppliers can disallow the expense. <a href="#/compliance?t=msme">Open MSME 45-day tracker</a></div>` : ''}
+  ${A.rows.length ? `<div class="tblw"><table class="t" id="agTbl"><thead><tr><th>Party</th><th class="n">Total</th>${bh.map(h => `<th class="n">${h}</th>`).join('')}</tr></thead><tbody>
+  ${A.rows.map(r => `<tr data-p="${r.p.id}" onclick="go('ageing?t=${side}&p=${r.p.id}')" style="cursor:pointer"><td style="white-space:normal"><b>${esc(r.p.name)}</b>${r.msme ? ` <span class="tag r agMsme">MSME late (${r.msmeLim} days)</span>` : ''}${r.cd ? `<div class="mu" style="font-size:11px">${r.cd} credit days</div>` : ''}${side === 'd' && r.p.remAt ? `<div class="mu" style="font-size:11px">Reminder sent ${fd(r.p.remAt)}</div>` : ''}</td><td class="n c_tot">${nfa(r.total)}</td>${[...(due ? [r.nd] : []), ...r.b].map((x, i) => `<td class="n c_b${due ? i - 1 : i}">${x ? nfa(x) : ''}</td>`).join('')}</tr>`).join('')}
+  </tbody><tfoot><tr><th>Total</th><th class="n">${nfa(A.total)}</th>${[...(due ? [A.nd] : []), ...A.b].map(x => `<th class="n">${nfa(x)}</th>`).join('')}</tr></tfoot></table></div>` : emptyBox('✅', side === 'd' ? 'Nothing to receive' : 'Nothing to pay', 'No open bills as on ' + fd(asOf))}
+  <div class="btns" style="margin-top:8px"><button class="btn ghost sm" id="agCsv" onclick="agFile('csv')">⬇ CSV</button><button class="btn ghost sm" id="agXl" onclick="agFile('xlsx')">⬇ Excel</button><button class="btn ghost sm" id="agBillsCsv" onclick="agFile('bills')">⬇ Bill-wise CSV</button></div>
+  <p class="mu" style="font-size:12px;margin:8px 4px">Receipts and payments are adjusted against the oldest bills first. Payment taken on the bill itself is adjusted on that bill. Opening balance is counted from ${fd(agBooksStart() || asOf)} (first entry in the books). Set credit days in Party → Edit. Tap a party to see its open bills${side === 'd' ? ' and send a payment reminder' : ''}.</p>`;
+}
+function vAgeParty(pid) {
+  const side = agSide(), asOf = AG.asOf || today(), A = agParty(pid, side, asOf, AG.basis);
+  if (!A) return go('ageing');
+  const p = A.p, due = AG.basis === 'due';
+  hdr(p.name, { back: true });
+  $('#main').innerHTML = `<div class="card" style="text-align:center"><div class="mu" style="font-size:13px">${side === 'd' ? 'Receivable' : 'Payable'} as on ${fd(asOf)}</div><div style="font-size:26px;font-weight:800" class="${side === 'd' ? 'gr' : 'rd'}" id="agpTot">${inr(A.total)}</div>
+  <div class="mu" style="font-size:12.5px">${A.cd ? A.cd + ' credit days' : 'No credit days (due on bill date)'}${p.phone ? ' · ' + esc(p.phone) : ''}${A.adv ? ` · Advance ${inr(A.adv)}` : ''}</div>${side === 'd' ? `<div class="mu" style="font-size:12.5px" id="agpRem">${p.remAt ? 'Last reminder sent ' + fd(p.remAt) : 'No reminder sent yet'}</div>` : ''}</div>
+  ${A.msme ? `<div class="card" id="agpMsme" style="font-size:13px;border-left:4px solid #dc2626">⚠️ MSME supplier — bills unpaid past the payment limit of ${A.msmeLim} days. <a href="#/compliance?t=msme">MSME 45-day tracker</a></div>` : ''}
+  <div class="sect">Open bills</div>
+  ${A.bills.length ? `<div class="tblw"><table class="t" id="agBills"><thead><tr><th>Bill</th><th>Due</th><th class="n">${due ? 'Overdue' : 'Days'}</th><th class="n">Bill amt</th><th class="n">Open</th></tr></thead><tbody>
+  ${A.bills.map(o => `<tr ${o.v ? `onclick="go('v/${o.id}')" style="cursor:pointer"` : ''} data-no="${esc(o.no)}"><td style="white-space:normal">${esc(o.no)}<div class="mu" style="font-size:11px">${fd(o.date)}${o.kind ? ' · ' + esc(o.kind) : ''}</div></td><td>${fd(o.due)}</td><td class="n">${o.bk < 0 ? 'Not due' : o.days}<div class="mu" style="font-size:10.5px">${o.bk < 0 ? '' : AG_LBL[o.bk]}</div></td><td class="n">${nfa(o.amt)}</td><td class="n"><b>${nfa(o.open)}</b>${o.open < o.amt - 0.004 ? '<div class="mu" style="font-size:10.5px">part paid</div>' : ''}${o.msme ? '<span class="tag r agMsmeBill">MSME late</span>' : ''}</td></tr>`).join('')}
+  </tbody></table></div>` : emptyBox('✅', 'No open bills', '')}
+  <div class="btns" style="margin-top:10px">${side === 'd' && canRemind() && A.total > 0.004 ? `<button class="btn ok" id="agRem" onclick="remSend('${p.id}')">💬 Send reminder</button>` : ''}<button class="btn ghost" onclick="go('p/${p.id}')">📗 Ledger</button></div>`;
+}
+
+/* ---------- payment reminders ---------- */
+const REM_DEF = 'Dear {party},\n\nGreetings from {company}. This is a gentle reminder that the following bills are outstanding as on {date}:\n{bills}\n\nTotal due: {total}\n\n{payment}Kindly arrange the payment at your earliest convenience. If you have already paid, please ignore this message.\n\nThank you,\n{company}{phone}';
+function remCfg() { const r = (S.settings && S.settings.remind) || {}, d = Math.round(num(r.days)); return { tpl: r.tpl || REM_DEF, days: d > 0 ? d : 30, upi: r.upi || '' }; }
+const canRemind = () => { const r = ROLE(); return r === 'owner' || r === 'manager'; };
+function remText(pid, asOf = today()) {
+  const A = agParty(pid, 'd', asOf, 'bill'); if (!A) return '';
+  const c = co(), cfg = remCfg();
+  const bills = A.bills.map(o => o.opening ? `• Opening balance: ${inr(o.open)}` : `• ${o.no} dated ${fd(o.date)}: ${inr(o.open)}${o.open < o.amt - 0.004 ? ` (balance of ${inr(o.amt)})` : ''}`).join('\n');
+  const pay = [cfg.upi ? 'UPI ID: ' + cfg.upi : '', (c.bank || '').trim()].filter(Boolean);
+  const map = { party: A.p.name, company: c.name || '', date: fd(asOf), bills, total: inr(A.total), payment: pay.length ? 'Payment details:\n' + pay.join('\n') + '\n\n' : '', phone: c.phone ? '\n' + c.phone : '' };
+  return cfg.tpl.replace(/\{(party|company|date|bills|total|payment|phone)\}/g, (m, k) => map[k]).replace(/\n{3,}/g, '\n\n').trim();
+}
+async function remSend(pid) {
+  if (!canRemind()) return denyToast();
+  const p = party(pid); if (!p) return;
+  const A = agParty(pid, 'd', today(), 'bill'); if (!A || A.total <= 0.004) return toast('Nothing is due from this party');
+  const txt = remText(pid);
+  if (waPhone(p.phone).length >= 12) openWA(p.phone, txt);
+  else if (navigator.share) { try { await navigator.share({ text: txt }); } catch (e) { if (e && e.name === 'AbortError') return; openWA('', txt); } }
+  else { toast('Party has no phone number — pick the contact in WhatsApp'); openWA('', txt); }
+  const r = { ...p, remAt: today() };
+  AUD.quiet = true; try { await saveRec('parties', r); } catch (e) { AUD.quiet = false; return; } AUD.quiet = false;
+  await audLog('Reminder sent', 'parties', r, `Total due ${inr(A.total)}; ${A.bills.length} open bill${A.bills.length === 1 ? '' : 's'}`, 'Party');
+  setTimeout(() => toast('Reminder sent — logged on ' + fd(r.remAt)), 0);
+  render();
+}
+function remDue(d = today()) {
+  const N = remCfg().days, out = [];
+  for (const p of S.parties) {
+    const A = agParty(p.id, 'd', d, 'due'); if (!A || A.total <= 0.004) continue;
+    if (!(A.maxOd > N)) continue;
+    if (p.remAt && cmpDays(p.remAt, d) < 7) continue;
+    out.push({ p, total: A.total, od: A.maxOd });
+  }
+  return out.sort((a, b) => b.od - a.od || b.total - a.total);
+}
+function remHomeCard() {
+  if (!canRemind()) return '';
+  let L; try { L = remDue(); } catch (e) { return ''; }
+  if (!L.length) return '';
+  return `<div class="card" id="remCard" style="border-left:4px solid #f59e0b"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">💬 <div style="flex:1"><b>Due reminders</b> · <span id="remCnt">${L.length}</span> part${L.length === 1 ? 'y' : 'ies'} overdue more than ${remCfg().days} days</div><a href="#/ageing?t=d" class="mu" style="font-size:12.5px">Ageing ›</a></div>
+  <div class="list" style="margin:0">${L.slice(0, 5).map(x => `<div class="row remRow" data-p="${x.p.id}" onclick="go('ageing?t=d&p=${x.p.id}')"><div class="m"><div class="t">${esc(x.p.name)}</div><div class="s">${x.od} days overdue${x.p.remAt ? ' · last reminder ' + fd(x.p.remAt) : ''}</div></div><div class="rt"><div class="a">${inr(x.total)}</div><button class="btn ok sm remGo" onclick="event.stopPropagation();remSend('${x.p.id}')">Send</button></div></div>`).join('')}</div>
+  ${L.length > 5 ? `<div class="mu" style="font-size:12px;margin-top:4px">+ ${L.length - 5} more in Ageing</div>` : ''}</div>`;
+}
+function remSettingsHTML() {
+  const c = remCfg(), ed = canRemind();
+  return `<div class="sect">Payment Reminders</div><div class="card" id="remSetCard">
+  ${ed ? `<div class="f"><label>Message template</label><textarea id="rm_tpl" rows="9">${esc(c.tpl)}</textarea></div>
+  <div class="mu" style="font-size:12px;margin:-4px 0 8px">Words in braces are filled in: {party} {company} {date} {bills} {total} {payment} {phone}. {payment} shows the UPI ID and the bank details from Business Details, when filled.</div>
+  <div class="f2"><div class="f"><label>Remind when overdue more than (days)</label><input id="rm_days" inputmode="numeric" value="${c.days}"></div><div class="f"><label>UPI ID (shown as text)</label><input id="rm_upi" value="${esc(c.upi)}" placeholder="name@bank"></div></div>
+  <div class="btns"><button class="btn sec" id="rm_save" onclick="remSave()">Save Reminder Setting</button><button class="btn ghost" id="rm_reset" onclick="remSave(true)">Reset message</button></div>` : `<div class="kv"><span>Remind when overdue more than</span><b>${c.days} days</b></div>`}
+  <p class="mu" style="font-size:12px;margin:8px 0 0">Reminders open WhatsApp with the party's phone number (or the share sheet when there is no number). Home lists parties overdue more than the set days and not reminded in the last 7 days.</p></div>`;
+}
+async function remSave(reset) {
+  if (!canRemind()) return denyToast();
+  const cur = (S.settings.remind || {});
+  const d = Math.round(num($('#rm_days') ? $('#rm_days').value : cur.days || 30)); if (!(d >= 1 && d <= 3650)) return toast('Days: enter 1 to 3650');
+  const tpl = reset ? '' : ($('#rm_tpl').value || '').trim();
+  S.settings.remind = { tpl: tpl && tpl !== REM_DEF ? tpl : '', days: d, upi: ($('#rm_upi') ? $('#rm_upi').value : cur.upi || '').trim() };
+  await saveSettings(); toast(reset ? 'Message reset ✓' : 'Reminder setting saved ✓'); render();
+}
+
+/* ---------- dashboard charts (pure SVG, no CDN) ---------- */
+let DASHC = null;
+function dashMonths(t = today()) { const y = +t.slice(0, 4), m = +t.slice(5, 7), out = []; for (let i = 11; i >= 0; i--) { const d = new Date(y, m - 1 - i, 1); const s = iso(d); out.push({ m: s.slice(0, 7), from: s, to: monthEnd(s), lbl: MON[d.getMonth()] }); } return out; }
+function dashData() {
+  const t = today(), k = compute();
+  if (DASHC && DASHC.k === k && DASHC.t === t && DASHC.n === S.vouchers.length) return DASHC.d;
+  const ms = dashMonths(t), from = ms[0].from;
+  const months = ms.map(x => { const P = plCalc(x.from, x.to); return { ...x, sales: r2(P.netSales), pur: r2(P.pur - P.pret), np: r2(P.np) }; });
+  const cu = new Map(), it = new Map();
+  for (const v of S.vouchers) {
+    if (v.date < from || v.date > t) continue;
+    const sg = v.type === 'sale' || v.type === 'dn' ? 1 : v.type === 'sret' || v.type === 'cn' ? -1 : 0; if (!sg) continue;
+    if (v.partyId) { const tx = v.lines ? v.lines.reduce((a, l) => a + num(l.taxable), 0) : num(v.taxable); cu.set(v.partyId, r2((cu.get(v.partyId) || 0) + sg * tx)); }
+    if (v.type === 'sale' || v.type === 'sret') (v.lines || []).forEach(l => { if (!l.itemId) return; it.set(l.itemId, r2((it.get(l.itemId) || 0) + sg * num(l.taxable))); });
+  }
+  const top = (m, nm) => [...m.entries()].filter(([, x]) => x > 0.004).map(([id, x]) => ({ id, name: nm(id), v: x })).sort((a, b) => b.v - a.v || a.name.localeCompare(b.name)).slice(0, 5);
+  const ag = agReport('d', t, 'bill');
+  const d = { months, cust: top(cu, id => (party(id) || {}).name || '?'), items: top(it, id => (item(id) || {}).name || '?'), ag: { b: ag.b, total: ag.total } };
+  DASHC = { k, t, n: S.vouchers.length, d }; return d;
+}
+function dashGo(w) {
+  const rep = can('reports'), ms = dashMonths();
+  if (w === 'ageing') return go(rep ? 'ageing?t=d' : 'party?f=recv');
+  if (!rep) return go(w === 'items' ? 'stock' : w === 'cust' ? 'party' : 'bill');
+  RANGE.from = ms[0].from; RANGE.to = today(); RANGE.p = 'custom'; RANGE.touched = true;
+  go(w === 'pl' ? 'r/pl' : w === 'items' ? 'r/itemsales' : 'r/sales');
+}
+function dashSP(D, showPur) {
+  const W = 340, H = 170, top = 14, base = H - 22, ph = base - top, n = D.months.length, gw = (W - 10) / n;
+  const mx = Math.max(1, ...D.months.map(x => Math.max(x.sales, showPur ? x.pur : 0)));
+  const bw = showPur ? Math.min(10, gw / 2 - 2) : Math.min(16, gw - 6);
+  const bar = (x, v, cls, col) => { const h = v > 0 ? r2(v / mx * ph) : 0; return `<rect class="${cls}" x="${r2(x)}" y="${r2(base - h)}" width="${r2(bw)}" height="${h}" rx="2" fill="${col}" data-v="${v}"><title>${inr(v)}</title></rect>`; };
+  const g = D.months.map((m, i) => { const cx = 5 + gw * i + gw / 2; return (showPur ? bar(cx - bw - 1, m.sales, 'bS', '#4f46e5') + bar(cx + 1, m.pur, 'bP', '#f59e0b') : bar(cx - bw / 2, m.sales, 'bS', '#4f46e5')) + `<text x="${r2(cx)}" y="${H - 6}" text-anchor="middle">${m.lbl}</text>`; }).join('');
+  return `<svg class="dsvg" id="chSPsvg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Sales${showPur ? ' and purchases' : ''} for the last 12 months"><text x="4" y="10" class="ax">${short(mx)}</text><line x1="0" x2="${W}" y1="${base}" y2="${base}" class="gl"/>${g}</svg>
+  <div class="lg"><span><i style="background:#4f46e5"></i>Sales</span>${showPur ? '<span><i style="background:#f59e0b"></i>Purchases</span>' : ''}<span class="mu">excl. GST, after returns</span></div>`;
+}
+function dashPL(D) {
+  const W = 340, H = 150, top = 14, bot = H - 22, n = D.months.length, gw = (W - 10) / n;
+  const vals = D.months.map(m => m.np), hi = Math.max(0, ...vals), lo = Math.min(0, ...vals), rg = Math.max(1, hi - lo);
+  const Y = v => r2(top + (hi - v) / rg * (bot - top)), X = i => r2(5 + gw * i + gw / 2);
+  const pts = vals.map((v, i) => `${X(i)},${Y(v)}`).join(' ');
+  return `<svg class="dsvg" id="chPLsvg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Monthly profit for the last 12 months"><line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" class="gl"/><text x="4" y="10" class="ax">${short(hi)}</text>${lo < 0 ? `<text x="4" y="${bot - 2}" class="ax">${short(lo)}</text>` : ''}<polyline points="${pts}" fill="none" stroke="#059669" stroke-width="2"/>${vals.map((v, i) => `<circle class="pt" cx="${X(i)}" cy="${Y(v)}" r="3" fill="${v < 0 ? '#dc2626' : '#059669'}" data-v="${v}"><title>${D.months[i].lbl}: ${inr(v)}</title></circle><text x="${X(i)}" y="${H - 6}" text-anchor="middle">${D.months[i].lbl}</text>`).join('')}</svg>
+  <div class="lg"><span><i style="background:#059669"></i>Net profit</span><span><i style="background:#dc2626"></i>Loss month</span><span class="mu">from Profit &amp; Loss, month by month</span></div>`;
+}
+function dashHBar(list, col, id) {
+  if (!list.length) return `<div class="mu" style="font-size:13px;padding:6px 0">No sales in the last 12 months</div>`;
+  const W = 340, rh = 26, H = list.length * rh + 4, x0 = 112, wMax = W - x0 - 48, mx = Math.max(1, ...list.map(x => x.v));
+  return `<svg class="dsvg" id="${id}" viewBox="0 0 ${W} ${H}" width="100%" role="img">${list.map((x, i) => { const w = r2(x.v / mx * wMax), y = 4 + i * rh; const nm = x.name.length > 17 ? x.name.slice(0, 16) + '…' : x.name; return `<text x="0" y="${y + 14}" class="nm">${esc(nm)}</text><rect class="hb" x="${x0}" y="${y + 2}" width="${w}" height="16" rx="3" fill="${col}" data-v="${x.v}" data-n="${esc(x.name)}"><title>${esc(x.name)}: ${inr(x.v)}</title></rect><text x="${r2(x0 + w + 4)}" y="${y + 14}" class="vl">${short(x.v)}</text>`; }).join('')}</svg>`;
+}
+function dashDonut(ag) {
+  const R = 48, C = 2 * Math.PI * R, tot = ag.total;
+  if (tot <= 0.004) return `<div class="mu" style="font-size:13px;padding:6px 0">Nothing receivable</div>`;
+  let off = 0; const segs = ag.b.map((x, i) => { const len = x / tot * C; const s = `<circle class="seg" data-b="${i}" data-v="${x}" cx="60" cy="60" r="${R}" fill="none" stroke="${AG_COL[i]}" stroke-width="20" stroke-dasharray="${r2(len)} ${r2(C - len)}" stroke-dashoffset="${r2(-off)}" transform="rotate(-90 60 60)"><title>${AG_LBL[i]}: ${inr(x)}</title></circle>`; off += len; return x > 0.004 ? s : s.replace('class="seg"', 'class="seg z"'); }).join('');
+  return `<div style="display:flex;align-items:center;gap:10px"><svg class="dsvg" id="chAgsvg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Receivables by age">${segs}<text x="60" y="58" text-anchor="middle" class="vl" style="font-weight:700">${short(tot)}</text><text x="60" y="72" text-anchor="middle">due</text></svg>
+  <div class="lg" style="flex-direction:column;align-items:flex-start;gap:3px;flex:1">${ag.b.map((x, i) => `<span><i style="background:${AG_COL[i]}"></i>${AG_LBL[i]}: <b>${inr(x)}</b></span>`).join('')}</div></div>`;
+}
+function dashHTML() {
+  let D; try { D = dashData(); } catch (e) { console.warn('dash', e); return ''; }
+  const full = can('reports'); // Billing Staff: sales and top lists only — no purchases, profit or receivable ageing
+  const card = (id, w, title, body) => `<div class="card dch" id="${id}" onclick="dashGo('${w}')" style="cursor:pointer"><h3>${title} <span class="mu" style="font-weight:400;font-size:12px">›</span></h3>${body}</div>`;
+  return `<div class="sect">Dashboard — last 12 months</div>
+  ${card('chSP', 'sales', full ? 'Sales vs Purchases' : 'Sales', dashSP(D, full))}
+  ${full ? card('chPL', 'pl', 'Monthly Profit', dashPL(D)) : ''}
+  ${card('chTC', 'cust', 'Top 5 Customers', dashHBar(D.cust, '#6366f1', 'chTCsvg'))}
+  ${card('chTI', 'items', 'Top 5 Items', dashHBar(D.items, '#0ea5e9', 'chTIsvg'))}
+  ${full ? card('chAg', 'ageing', 'Receivables by Age', dashDonut(D.ag)) : ''}`;
 }
 
 /* ================= Import / Export (Excel) for masters (D2d) =================
@@ -1492,14 +1752,14 @@ function csvRows(text) {
 // Column definitions: [key, header, aliases]
 const XL_COLS = {
   items: [['name', 'Name', ['item name', 'item']], ['hsn', 'HSN/SAC', ['hsn', 'sac', 'hsn code', 'hsn/sac code']], ['unit', 'Unit', ['uom']], ['gst', 'GST %', ['gst', 'gst rate', 'tax %', 'gst%']], ['cess', 'Cess %', ['cess', 'cess%']], ['saleRate', 'Sale Rate', ['sale price', 'selling price', 'rate']], ['purchaseRate', 'Purchase Rate', ['purchase price', 'cost']], ['openStock', 'Opening Stock', ['opening qty', 'opening']], ['lowStock', 'Low Stock', ['low stock alert', 'reorder level', 'min stock']], ['type', 'Type', ['item type']], ['batch', 'Track Batches', ['batch', 'batches', 'track batch']]],
-  parties: [['name', 'Name', ['party name', 'party']], ['kind', 'Type', ['kind', 'party type']], ['gstin', 'GSTIN', ['gst no', 'gst number']], ['state', 'State Code', ['state', 'state code']], ['pan', 'PAN', ['pan no']], ['phone', 'Phone', ['mobile', 'phone no']], ['email', 'Email', ['e-mail']], ['address', 'Address', []], ['openBal', 'Opening Balance', ['opening', 'opening bal']], ['drcr', 'Dr/Cr', ['dr / cr', 'drcr', 'balance type']], ['msme', 'MSME', ['msme registered', 'udyam']]]
+  parties: [['name', 'Name', ['party name', 'party']], ['kind', 'Type', ['kind', 'party type']], ['gstin', 'GSTIN', ['gst no', 'gst number']], ['state', 'State Code', ['state', 'state code']], ['pan', 'PAN', ['pan no']], ['phone', 'Phone', ['mobile', 'phone no']], ['email', 'Email', ['e-mail']], ['address', 'Address', []], ['openBal', 'Opening Balance', ['opening', 'opening bal']], ['drcr', 'Dr/Cr', ['dr / cr', 'drcr', 'balance type']], ['msme', 'MSME', ['msme registered', 'udyam']], ['credDays', 'Credit Days', ['credit days', 'credit period', 'due days']]]
 };
 const XL_TYPE = { finished: 'Finished', raw: 'Raw', service: 'Service' };
 const XL_KIND = { cust: 'Customer', supp: 'Supplier', both: 'Both' };
 function xlExportRows(kind) {
   const H = XL_COLS[kind].map(c => c[1]);
   if (kind === 'items') return [H, ...[...S.items].sort((a, b) => a.name.localeCompare(b.name)).map(i => [i.name, i.hsn || '', i.unit || 'pcs', num(i.gst), num(i.cess), num(i.saleRate), num(i.purchaseRate), i.type === 'service' ? 0 : num(i.openStock), i.type === 'service' ? 0 : num(i.lowStock), XL_TYPE[i.type || 'finished'] || 'Finished', i.batch ? 'Yes' : 'No'])];
-  return [H, ...[...S.parties].sort((a, b) => a.name.localeCompare(b.name)).map(p => { const ob = num(p.openBal); return [p.name, XL_KIND[p.kind || 'cust'] || 'Customer', p.gstin || '', p.state || '', p.pan || '', p.phone || '', p.email || '', [p.address, p.city, p.pin].filter(Boolean).join(', '), r2(Math.abs(ob)), ob < 0 ? 'Cr' : 'Dr', p.msme ? 'Yes' : 'No']; })];
+  return [H, ...[...S.parties].sort((a, b) => a.name.localeCompare(b.name)).map(p => { const ob = num(p.openBal); return [p.name, XL_KIND[p.kind || 'cust'] || 'Customer', p.gstin || '', p.state || '', p.pan || '', p.phone || '', p.email || '', [p.address, p.city, p.pin].filter(Boolean).join(', '), r2(Math.abs(ob)), ob < 0 ? 'Cr' : 'Dr', p.msme ? 'Yes' : 'No', num(p.credDays) || 0]; })];
 }
 function xlDownload(kind, blank) {
   if (!can('masters')) return denyToast();
@@ -1542,6 +1802,7 @@ function xlValidate(kind, rows, mode) { // -> { rows: [{ n, name, st: new|update
       const dc = g('drcr').toLowerCase(); let sign = 1; if (dc) { if (dc === 'dr' || dc === 'debit') sign = 1; else if (dc === 'cr' || dc === 'credit') sign = -1; else errs.push('Dr/Cr must be Dr or Cr'); }
       if (amt !== undefined) rec.openBal = amt < 0 ? amt : r2(sign * amt);
       const ms = g('msme'); if (ms) { if (xlYes(ms)) rec.msme = true; else if (xlNo(ms)) rec.msme = false; else errs.push('MSME must be Yes or No'); }
+      const cr = g('credDays'); if (cr !== '') { if (!xlNum(cr) || num(cr) < 0 || num(cr) > 365) errs.push('Credit days must be 0 to 365'); else rec.credDays = Math.round(num(cr)); }
     }
     const ex = name ? byName.get(key) : null;
     const st = errs.length ? 'error' : ex ? (mode === 'update' ? 'update' : 'skip') : 'new';
@@ -1565,6 +1826,7 @@ function xlBuild(kind, x) { // valid row -> record to save
   if (R.address !== undefined) { r.address = R.address; r.city = ''; r.pin = ''; }
   if (r.gstin) r.state = r.gstin.slice(0, 2);
   if (R.msme === true) { r.msme = true; r.msmeCat = r.msmeCat || 'micro'; } else if (R.msme === false) ['msme', 'udyam', 'msmeCat', 'msmeAgree', 'msmeDays'].forEach(k => delete r[k]);
+  if (R.credDays !== undefined) { if (R.credDays > 0) r.credDays = R.credDays; else delete r.credDays; }
   return r;
 }
 let XL = { kind: 'items', mode: 'add', file: '', res: null };
@@ -3815,6 +4077,7 @@ const ALL_REPORTS = [
   ['expiry', '⏳', 'Expiry Report', 'Expired and near-expiry batches with stock', 'all'],
   ['dcout', '🚚', 'Goods out on Challan', 'Qty sent on delivery challans, not yet invoiced or returned', 'all'],
   ['outstanding', '👥', 'Party Outstanding', 'Receivables / payables', 'all'],
+  ['ageing', '📆', 'Ageing (bill-wise)', 'Debtors and creditors by age of open bills (0-30 … over 180 days), payment reminders', 'all'],
   ['pl', '📈', 'Profit & Loss', 'Trading and profit & loss account', 'all'],
   ['bs', '🏛', 'Balance Sheet', 'Assets and liabilities (Schedule III or simple)', 'all'],
   ['cf', '💧', 'Cash Flow', 'Where your cash came from and went', 'all'],
@@ -4687,6 +4950,7 @@ function vSettings() {
   ${can('masters') ? `<div class="sect">Items &amp; Parties</div><div class="card"><button class="btn ghost full" id="setXl" onclick="go('xl')">📥 Import / Export (Excel)</button></div>` : ''}
   ${mcSettingsHTML()}
   ${expSettingsHTML()}
+  ${remSettingsHTML()}
   <div class="sect">Security</div><div class="card"><div class="kv"><span>App PIN Lock</span><b id="pinState">${S.settings.pin ? 'ON 🔒' : 'OFF'}</b></div>
   <div class="btns" style="margin-top:10px">${S.settings.pin ? `<button class="btn sec" onclick="lockScreen('set1')">Change PIN</button><button class="btn dan" onclick="removePin()">Remove PIN</button>` : `<button class="btn sec" id="setPinBtn" onclick="lockScreen('set1')">Set 4-digit PIN</button>`}</div></div>
   ${lockCardHTML()}
@@ -6039,6 +6303,7 @@ function routeAllowed(a, b) {
     case 'compliance': return can('reports');
     case 'approvals': return ROLE() !== 'ca' && ROLE() !== 'viewer';
     case 'fa': return can('reports');
+    case 'ageing': return can('reports');
     case 'xl': return can('masters');
     case 'payroll': case 'emp': case 'payslip': return canPay();
     case 'queries': return can('query');
