@@ -197,6 +197,16 @@ details.dt[open]>summary{margin-bottom:10px}
 .inv .brk{margin-top:4px}
 .inv .irn{display:flex;gap:8px;align-items:flex-start;max-width:300px}
 .inv .irn svg{flex:none}
+.scanbx{display:flex;gap:8px;margin-bottom:8px}.scanbx input{flex:1;min-height:44px;border:1.5px dashed var(--bd,#cbd5e1);border-radius:10px;padding:0 12px;font-size:15px}
+.rcpt{font-family:'Courier New',Courier,monospace;color:#000;font-size:11.5px;line-height:1.3;margin:0 auto;padding:2mm 0}
+.rcpt.w58{font-size:9.5px}.rcpt .rc{text-align:center;font-weight:700;font-size:1.25em}.rcpt .rs,.rcpt .rt,.rcpt .rf{text-align:center}.rcpt .rt{font-weight:700;margin:2px 0}
+.rcpt .rd{border-top:1px dashed #000;margin:3px 0}.rcpt .rr{display:flex;justify-content:space-between;gap:6px}.rcpt .rr span:last-child{text-align:right;white-space:nowrap}
+.rcpt .rtot{font-weight:700;font-size:1.2em}.rcpt .rgs .rr span{flex:1}.rcpt .rgs .rr span:first-child{flex:.6}.rcpt .rh{font-weight:700}.rcpt .rf{margin-top:4px}
+.lbls.a4{display:grid;grid-template-columns:repeat(3,70mm);grid-auto-rows:37.1mm;width:210mm;page-break-after:always}
+.lbls .lbl{box-sizing:border-box;overflow:hidden;padding:2mm 3mm;display:flex;flex-direction:column;font-family:Arial,sans-serif;color:#000}
+.lbls.a4 .lbl{height:37.1mm}.lbls.roll .lbl{width:50mm;height:25mm;padding:1mm 2mm;page-break-after:always}
+.lbl .ln{font-size:9pt;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lbl .lp{font-size:10pt;font-weight:700}.lbl .lp small{font-weight:400;font-size:6.5pt}.lbl .lb2{font-size:6.5pt}
+.lbl .lc{flex:1;min-height:0;display:flex}.lbl .lt2{font-family:'Courier New',monospace;font-size:8pt;text-align:center;letter-spacing:.08em;line-height:1.1}.lbl .lc svg{width:100%;height:100%}.lbls.roll .ln{font-size:7.5pt}.lbls.roll .lp{font-size:8pt}
 @media print{
   @page{size:A4;margin:10mm}
   body{background:#fff}
@@ -1031,6 +1041,7 @@ function route() {
       case 'fa': return vFa(q);
       case 'approvals': return vApprovals();
       case 'godowns': return vGodowns();
+      case 'labels': return vLabels(q);
       case 'boms': return vBoms(q);
       case 'bom': return vBomForm(b, q);
       case 'canmake': return vCanMake();
@@ -1244,8 +1255,10 @@ function vItemForm(id, q) {
   <div class="f2" id="i_stockBox" style="display:${svc ? 'none' : 'grid'}"><div class="f"><label>Opening Stock${gdMulti() ? ' (total)' : ''}</label><input id="i_openStock" inputmode="decimal" value="${it.openStock ?? ''}"${gdMulti() ? ' readonly' : ''}></div><div class="f"><label>Low Stock Alert</label><input id="i_lowStock" inputmode="decimal" value="${it.lowStock ?? ''}"></div></div>
   ${gdMulti() ? `<div id="i_gdBox" style="display:${svc ? 'none' : 'block'}"><div class="lb" style="margin-bottom:4px">Opening stock per godown</div><div class="f2">${(() => { const om = gdOpen(it); return gdList().map(g => `<div class="f"><label>${esc(g.name)}</label><input data-ogd="${esc(g.id)}" inputmode="decimal" value="${om.has(g.id) ? r2(om.get(g.id)) : ''}" placeholder="0"></div>`).join(''); })()}</div></div>` : ''}
   <div id="i_batchBox" style="display:${svc ? 'none' : 'block'}"><label class="ck"><input type="checkbox" id="i_batch" ${it.batch ? 'checked' : ''}> <span>Track batches <span class="mu" style="font-size:12.5px">(batch no, mfg and expiry date on every purchase; pick the batch on every sale)</span></span></label></div>
+  <div class="f"><label>Barcode / SKU <span class="mu" style="font-weight:400">(optional)</span></label><div style="display:flex;gap:8px"><input id="i_barcode" value="${esc(it.barcode || '')}" placeholder="Scan, type or generate" autocomplete="off" style="flex:1"><button type="button" class="btn ghost sm" id="i_bcGen">Generate</button></div></div>
   <div class="f"><label>Category</label><input id="i_category" list="catl" value="${esc(it.category)}"><datalist id="catl">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
-  ${isNew ? '' : `<button class="btn dan full" onclick="delItem('${it.id}')">Delete Item</button>`}</div>`;
+  ${isNew ? '' : `<button class="btn ghost full" id="i_lbl" style="margin-bottom:8px" onclick="go('labels?item=${it.id}')">🏷 Print barcode labels</button><button class="btn dan full" onclick="delItem('${it.id}')">Delete Item</button>`}</div>`;
+  $('#i_bcGen').onclick = () => { $('#i_barcode').value = bcNext(); };
   $('#i_type').onseg = t => { $('#i_hsnL').textContent = t === 'service' ? 'SAC Code' : 'HSN Code'; $('#i_stockBox').style.display = t === 'service' ? 'none' : 'grid'; const gb = $('#i_gdBox'); if (gb) gb.style.display = t === 'service' ? 'none' : 'block'; $('#i_batchBox').style.display = t === 'service' ? 'none' : 'block'; };
   const ogSum = () => r2($$('#i_gdBox [data-ogd]').reduce((a, x) => a + num(x.value), 0));
   $$('#i_gdBox [data-ogd]').forEach(x => x.oninput = () => { $('#i_openStock').value = ogSum(); });
@@ -1258,6 +1271,7 @@ function vItemForm(id, q) {
     r.gst = num(segVal('i_gst')); r.cess = num($('#i_cess').value); r.openStock = r.type === 'service' ? 0 : num($('#i_openStock').value);
     if (gdMulti()) { if (r.type === 'service') delete r.openGd; else { r.openGd = {}; $$('#i_gdBox [data-ogd]').forEach(x => { if (num(x.value)) r.openGd[x.dataset.ogd] = num(x.value); }); r.openStock = ogSum(); } } r.lowStock = r.type === 'service' ? 0 : num($('#i_lowStock').value); r.category = $('#i_category').value.trim();
     if (r.type !== 'service' && $('#i_batch').checked) r.batch = true; else delete r.batch;
+    const bc = $('#i_barcode').value.trim(); if (bc) { const be = bcErr(bc); if (be) return toast(be); const tk = bcTaken(bc, r.id); if (tk) return toast(`Barcode already used by "${tk.name}"`); r.barcode = bc; } else delete r.barcode;
     await saveRec('items', r); toast('Item saved ✓');
     if (q.ret === '1' && window.PENDING_ITEM_CB) { window.PENDING_RESULT = { cb: window.PENDING_ITEM_CB, r }; window.PENDING_ITEM_CB = null; goBack(); return; }
     isNew ? replaceTo('stock') : goBack();
@@ -1270,6 +1284,160 @@ async function delItem(id) {
   if (used) return ask('This item is used in bills, so it cannot be deleted.', { ok: 'OK', cancel: 'Close' });
   if (!(await ask('Delete this item?', { ok: 'Delete', danger: true }))) return;
   await delRec('items', id); toast('Deleted'); replaceTo('stock');
+}
+
+/* ================= Barcodes, labels, scan billing, thermal receipts ================= */
+const BC_PREFIX = '200'; // in-store EAN-13 range: 200 + 9-digit running number + check digit
+const BC_RE = /^[A-Za-z0-9._\/-]{1,40}$/;
+function ean13Check(s12) { const s = String(s12 || ''); if (!/^\d{12}$/.test(s)) return null; let t = 0; for (let i = 0; i < 12; i++) t += (+s[i]) * (i % 2 ? 3 : 1); return (10 - t % 10) % 10; }
+function ean13Ok(s) { s = String(s || ''); return /^\d{13}$/.test(s) && ean13Check(s.slice(0, 12)) === +s[12]; }
+function bcErr(code) { if (!code) return ''; if (!BC_RE.test(code)) return 'Barcode / SKU: use letters, digits, - . / _ only (max 40)'; if (/^\d{13}$/.test(code) && !ean13Ok(code)) return 'Barcode check digit is wrong (13-digit EAN)'; return ''; }
+function bcFind(code) { const c = String(code || '').trim().toLowerCase(); return c ? S.items.find(i => i.barcode && String(i.barcode).toLowerCase() === c) || null : null; }
+function bcTaken(code, exceptId) { const it = bcFind(code); return it && it.id !== exceptId ? it : null; }
+function bcNext(extra = []) { // next free in-store EAN-13
+  let mx = 0; [...S.items.map(i => i.barcode), ...extra].forEach(b => { b = String(b || ''); if (b.length === 13 && b.startsWith(BC_PREFIX) && ean13Ok(b)) mx = Math.max(mx, +b.slice(3, 12)); });
+  for (let n = mx + 1; ; n++) { const s12 = BC_PREFIX + String(n).padStart(9, '0'), c = s12 + ean13Check(s12); if (!bcFind(c) && !extra.includes(c)) return c; }
+}
+// EAN-13 -> 95-module bit string
+const EAN_L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
+const EAN_G = EAN_L.map(x => [...x].map(b => b === '1' ? '0' : '1').reverse().join(''));
+const EAN_R = EAN_L.map(x => [...x].map(b => b === '1' ? '0' : '1').join(''));
+const EAN_PAR = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
+function ean13Bits(code) {
+  if (!ean13Ok(code)) return null; const d = [...code].map(Number), par = EAN_PAR[d[0]];
+  let s = '101'; for (let i = 1; i <= 6; i++) s += (par[i - 1] === 'L' ? EAN_L : EAN_G)[d[i]]; s += '01010'; for (let i = 7; i <= 12; i++) s += EAN_R[d[i]]; return s + '101';
+}
+// Code 128 (set B) -> bit string
+const C128 = ['212222', '222122', '222221', '121223', '121322', '131222', '122213', '122312', '132212', '221213', '221312', '231212', '112232', '122132', '122231', '113222', '123122', '123221', '223211', '221132', '221231', '213212', '223112', '312131', '311222', '321122', '321221', '312212', '322112', '322211', '212123', '212321', '232121', '111323', '131123', '131321', '112313', '132113', '132311', '211313', '231113', '231311', '112133', '112331', '132131', '113123', '113321', '133121', '313121', '211331', '231131', '213113', '213311', '213131', '311123', '311321', '331121', '312113', '312311', '332111', '314111', '221411', '431111', '111224', '111422', '121124', '121421', '141122', '141221', '112214', '112412', '122114', '122411', '142112', '142211', '241211', '221114', '413111', '241112', '134111', '111242', '121142', '121241', '114212', '124112', '124211', '411212', '421112', '421211', '212141', '214121', '412121', '111143', '111341', '131141', '114113', '114311', '411113', '411311', '113141', '114131', '311141', '411131', '211412', '211214', '211232', '2331112'];
+function c128Codes(txt) { // [start B, data..., check, stop]
+  const s = String(txt || ''); if (!s || [...s].some(ch => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) > 126)) return null;
+  const v = [104, ...[...s].map(ch => ch.charCodeAt(0) - 32)]; let ck = 104; for (let i = 1; i < v.length; i++) ck += v[i] * i; return [...v, ck % 103, 106];
+}
+function c128Bits(txt) { const c = c128Codes(txt); if (!c) return null; return c.map(k => [...C128[k]].map((w, j) => (j % 2 ? '0' : '1').repeat(+w)).join('')).join(''); }
+function bcBits(code) { const e = ean13Bits(code); return e ? { kind: 'ean13', bits: e } : (() => { const b = c128Bits(code); return b ? { kind: 'c128', bits: b } : null; })(); }
+function bcSVG(code, { h = 40, txt = true } = {}) { // pure SVG, one <rect> per bar, 10-module quiet zone each side
+  const B = bcBits(code); if (!B) return '';
+  const q = 10, W = B.bits.length + 2 * q, th = txt ? 11 : 0; let r = '', i = 0;
+  while (i < B.bits.length) { if (B.bits[i] === '1') { let j = i; while (B.bits[j] === '1') j++; const long = B.kind === 'ean13' && txt && (i < 3 || (i >= 45 && i < 50) || i >= 92); r += `<rect x="${q + i}" y="0" width="${j - i}" height="${long ? h + 5 : h}"/>`; i = j; } else i++; }
+  return `<svg class="bc" xmlns="http://www.w3.org/2000/svg" data-kind="${B.kind}" data-bits="${B.bits}" viewBox="0 0 ${W} ${h + th}" preserveAspectRatio="none" shape-rendering="crispEdges"><g fill="#000">${r}</g>${txt ? `<text x="${W / 2}" y="${h + th - 1}" font-family="monospace" font-size="10" text-anchor="middle">${esc(code)}</text>` : ''}</svg>`;
+}
+
+/* ---------- Labels ---------- */
+let LBL = { layout: 'a4', rows: {}, price: true };
+function lblPrice(it) { const p = num(it.saleRate); return isGstCo() && num(it.gst) ? r2(p * (1 + num(it.gst) / 100)) : p; }
+function lblItems() { return S.items.filter(i => i.type !== 'service' || i.barcode).sort((a, b) => a.name.localeCompare(b.name)); }
+function lblList() { // [{ it, batch, exp }] one entry per printed label
+  const out = []; Object.entries(LBL.rows).forEach(([id, r]) => { const it = item(id); if (!it || !it.barcode) return; const n = Math.max(0, Math.min(500, Math.round(num(r.n)))); const mt = r.batch ? ((batchMeta().get(id) || new Map()).get(r.batch) || {}) : {}; for (let k = 0; k < n; k++) out.push({ it, batch: r.batch || '', exp: mt.exp || '' }); });
+  return out;
+}
+function lblOne(x, roll) {
+  const it = x.it, gi = isGstCo() && num(it.gst);
+  return `<div class="lbl"><div class="ln">${esc(it.name)}</div>${LBL.price ? `<div class="lp">₹${nfa(lblPrice(it))}${gi ? ' <small>incl. GST</small>' : ''}</div>` : ''}${x.batch ? `<div class="lb2">Batch ${esc(x.batch)}${x.exp ? ' · Exp ' + esc(x.exp.slice(5, 7) + '/' + x.exp.slice(0, 4)) : ''}</div>` : ''}<div class="lc">${bcSVG(it.barcode, { h: roll ? 30 : 34, txt: false })}</div><div class="lt2">${esc(it.barcode)}</div></div>`;
+}
+function lblHTML(layout = LBL.layout) {
+  const L = lblList(); if (!L.length) return '';
+  if (layout === 'roll') return `<style>@media print{@page{size:50mm 25mm;margin:0}}</style><div class="lbls roll">${L.map(x => lblOne(x, 1)).join('')}</div>`;
+  const pages = []; for (let i = 0; i < L.length; i += 24) pages.push(L.slice(i, i + 24));
+  return `<style>@media print{@page{size:A4;margin:0}}</style>${pages.map(p => `<div class="lbls a4">${p.map(x => lblOne(x)).join('')}</div>`).join('')}`;
+}
+function lblPrint() {
+  const h = lblHTML(); if (!h) return toast('Pick at least one item with a barcode');
+  $('#print').innerHTML = h; const old = document.title; document.title = `Labels_${today()}`;
+  setTimeout(() => { window.print(); document.title = old; }, 60);
+}
+function vLabels(q) {
+  hdr('Barcode Labels', { back: true });
+  if (q && q.item && item(q.item) && !LBL.rows[q.item]) LBL.rows[q.item] = { n: 1, batch: '' };
+  const list = lblItems(), noBc = list.filter(i => !i.barcode).length, cnt = lblList().length;
+  $('#main').innerHTML = `<div class="card"><div class="f"><label>Label sheet</label><div class="seg" id="lb_layout">${[['a4', 'A4 sheet (3 × 8)'], ['roll', 'Roll 50 × 25 mm']].map(([k, l]) => `<button type="button" data-v="${k}" class="${LBL.layout === k ? 'on' : ''}" onclick="segPick(this)">${l}</button>`).join('')}</div></div>
+    <label class="ck"><input type="checkbox" id="lb_price" ${LBL.price ? 'checked' : ''}> <span>Show price</span></label>
+    ${noBc && can('masters') ? `<button class="btn ghost sm" id="lb_gen" style="margin-top:8px">Give barcodes to ${noBc} item${noBc === 1 ? '' : 's'} without one</button>` : ''}</div>
+  <div class="sect">Items &amp; copies</div><div class="list" id="lb_list">${list.length ? list.map(it => { const r = LBL.rows[it.id] || {}, bm = isBatch(it) ? [...((batchMeta().get(it.id)) || new Map()).entries()] : []; return `<div class="row" data-id="${it.id}"><div class="m"><div class="t">${esc(it.name)}</div><div class="s">${it.barcode ? esc(it.barcode) : '<span class="tag w">No barcode</span>'} · ₹${nfa(lblPrice(it))}</div>${bm.length && it.barcode ? `<select data-lb="batch" style="margin-top:4px"><option value="">No batch on label</option>${bm.map(([b, m]) => `<option value="${esc(b)}" ${r.batch === b ? 'selected' : ''}>Batch ${esc(b)}${m.exp ? ' · Exp ' + fd(m.exp) : ''}</option>`).join('')}</select>` : ''}</div><div class="rt"><input data-lb="n" inputmode="numeric" style="width:64px" placeholder="0" value="${num(r.n) || ''}" ${it.barcode ? '' : 'disabled'} aria-label="Copies"></div></div>`; }).join('') : emptyBox('🏷', 'No items yet', 'Add items first')}</div>`;
+  savebar(`<div class="tot">Labels<b id="lb_cnt">${cnt}</b></div><button class="btn" id="lb_print">🖨 Print labels</button>`);
+  const upd = () => { const e = $('#lb_cnt'); if (e) e.textContent = lblList().length; };
+  $('#lb_layout').onseg = k => { LBL.layout = k; };
+  $('#lb_price').onchange = e => { LBL.price = e.target.checked; };
+  $$('#lb_list .row').forEach(rw => { const id = rw.dataset.id; $$('[data-lb]', rw).forEach(el => el[el.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { const r = LBL.rows[id] || (LBL.rows[id] = { n: 0, batch: '' }); r[el.dataset.lb] = el.tagName === 'SELECT' ? el.value : num(el.value); upd(); }); });
+  const g = $('#lb_gen'); if (g) g.onclick = async () => { if (!can('masters')) return denyToast(); const made = []; for (const it of lblItems().filter(i => !i.barcode)) { const c = bcNext(made); made.push(c); await saveRec('items', { ...it, barcode: c }); } toast(`${made.length} barcode${made.length === 1 ? '' : 's'} added ✓`); vLabels({}); };
+  $('#lb_print').onclick = lblPrint;
+}
+
+/* ---------- Scan billing ---------- */
+function scanHTML() {
+  return `<div class="scanbx" id="vf_scanBox"><input id="vf_scan" placeholder="Scan or type barcode, then Enter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-label="Scan barcode">${'BarcodeDetector' in window ? '<button type="button" class="btn ghost sm" id="vf_cam" aria-label="Scan with camera">📷</button>' : ''}</div><div class="mu" id="vf_scanMsg" style="font-size:12px;margin:-6px 4px 8px;min-height:15px">${esc((F && F.scanMsg) || '')}</div>`;
+}
+function scanCode(code) { // -> 'added' | 'qty' | 'unknown' | ''
+  code = String(code || '').trim(); if (!code || !F) return '';
+  const it = bcFind(code);
+  if (!it) { F.scanMsg = `No item with barcode "${code}"`; const m = $('#vf_scanMsg'); if (m) m.textContent = F.scanMsg; toast(F.scanMsg); return 'unknown'; }
+  const n0 = F.v.lines.length, q0 = F.v.lines.reduce((s, l) => s + (l.itemId === it.id ? num(l.qty) : 0), 0);
+  F.scanMsg = ''; F.scanFocus = 1; addLine(it);
+  const q1 = F.v.lines.filter(l => l.itemId === it.id).reduce((s, l) => s + num(l.qty), 0), res = F.v.lines.length > n0 ? 'added' : 'qty';
+  F.scanMsg = res === 'added' ? `Added ${it.name}` : `${it.name}: qty ${qf(q1)}`; const m = $('#vf_scanMsg'); if (m) m.textContent = F.scanMsg;
+  const s = $('#vf_scan'); if (s) s.focus(); void q0; return res;
+}
+function bindScan() {
+  const s = $('#vf_scan'); if (!s) return;
+  s.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const c = s.value; s.value = ''; scanCode(c); } };
+  s.onpaste = e => { const t = ((e.clipboardData || window.clipboardData) || { getData: () => '' }).getData('text'); if (t && t.trim()) { e.preventDefault(); s.value = ''; t.split(/[\r\n]+/).map(x => x.trim()).filter(Boolean).forEach(scanCode); } };
+  const cb = $('#vf_cam'); if (cb) cb.onclick = camScan;
+}
+async function camScan() {
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices) return toast('Camera scanning is not supported on this browser');
+  let det; try { const fm = await BarcodeDetector.getSupportedFormats(); det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'upc_a', 'upc_e', 'code_39', 'qr_code'].filter(f => fm.includes(f)) }); } catch (e) { return toast('Camera scanning is not supported on this browser'); }
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); } catch (e) { return toast('Camera permission was not given'); }
+  let live = true; const stop = () => { live = false; stream.getTracks().forEach(t => t.stop()); };
+  openOv(`<div class="sheet" style="padding:14px"><h3 style="margin:0 0 8px">Point the camera at a barcode</h3><video id="camV" playsinline muted style="width:100%;border-radius:10px;background:#000"></video><button class="btn ghost full" style="margin-top:10px" onclick="closeOv()">Cancel</button></div>`, 1);
+  OVCB = stop; const vd = $('#camV'); vd.srcObject = stream; try { await vd.play(); } catch (e) { }
+  const tick = async () => { if (!live) return; try { const r = await det.detect(vd); if (r && r.length && r[0].rawValue) { OVCB = null; stop(); closeOv(); scanCode(r[0].rawValue); return; } } catch (e) { } setTimeout(tick, 250); };
+  tick();
+}
+
+/* ---------- Thermal receipts ---------- */
+const PSIZES = [['a4', 'A4'], ['80', '80 mm thermal'], ['58', '58 mm thermal']];
+function printSize() { const s = String(co().printSize || 'a4'); return ['80', '58'].includes(s) ? s : 'a4'; }
+function rcptHTML(v, size) {
+  size = size === '58' ? '58' : '80';
+  const c = co(), st = showTax(v), p = v.partyId && party(v.partyId), wmm = size === '58' ? 48 : 72, cw = size === '58' ? 32 : 42;
+  const row = (a, b, cls = '') => `<div class="rr${cls ? ' ' + cls : ''}"><span>${a}</span><span>${b}</span></div>`;
+  const rates = new Map(); v.lines.forEach(l => { const k = num(l.gst); const r = rates.get(k) || { tx: 0, t: 0 }; r.tx += num(l.taxable); r.t += num(l.c) + num(l.s) + num(l.i); rates.set(k, r); });
+  const due = r2(v.total - num(v.paid) - num(v.tds)), upi = String(c.upiId || '').trim(), foot = String(c.rcptFooter || '').trim() || 'Thank you! Visit again.';
+  const lines = v.lines.map(l => `<div class="ri"><div>${esc(l.name)}</div>${row(`${qf(l.qty)} ${esc(l.unit)} × ${nfa(l.rate)}${num(l.disc) ? ` −${num(l.disc)}%` : ''}`, nfa(l.taxable))}</div>`).join('');
+  const hmm = Math.round(95 + v.lines.length * 9 + (st ? rates.size * 4 + 16 : 0) + (upi ? 5 : 0) + (p ? 5 : 0) + Math.ceil(foot.length / cw) * 4 + (num(v.paid) ? 10 : 0));
+  return `<style>@media print{@page{size:${size}mm ${hmm}mm;margin:0}}</style><div class="rcpt w${size}" data-size="${size}" style="width:${wmm}mm">
+  <div class="rc">${esc(c.name)}</div>${c.address || c.city ? `<div class="rs">${esc([String(c.address || '').split('\n')[0], c.city].filter(Boolean).join(', '))}</div>` : ''}${c.phone ? `<div class="rs">Ph: ${esc(c.phone)}</div>` : ''}${isGstCo() && c.gstin ? `<div class="rs">GSTIN: ${esc(c.gstin)}</div>` : ''}
+  <div class="rd"></div><div class="rt">${esc(docTitle(v))}</div>${row('No: ' + esc(v.no), fd(v.date))}${p ? `<div>To: ${esc(p.name)}</div>` : v.walkName ? `<div>To: ${esc(v.walkName)}</div>` : ''}
+  <div class="rd"></div>${lines}<div class="rd"></div>
+  ${row('Items: ' + v.lines.length + ' · Qty: ' + qf(v.lines.reduce((s, l) => s + num(l.qty), 0)), '')}
+  ${num(v.discount) ? row('Discount', '−' + nfa(v.discount)) : ''}${st ? row('Taxable', nfa(v.taxable)) + (v.inter ? row('IGST', nfa(v.igst)) : row('CGST', nfa(v.cgst)) + row('SGST', nfa(v.sgst))) + (num(v.cess) ? row('Cess', nfa(v.cess)) : '') : ''}${num(v.tcs) ? row(`TCS @ ${num(v.tcsRate)}%`, nfa(v.tcs)) : ''}${num(v.roundOff) ? row('Round off', nfa(v.roundOff)) : ''}
+  <div class="rd"></div>${row('TOTAL', '₹' + nfa(v.total), 'rtot')}<div class="rd"></div>
+  ${!NOPOST(v.type) && num(v.paid) ? row(`Paid (${esc(v.mode || 'Cash')})`, nfa(v.paid)) + row('Balance', nfa(due)) : ''}
+  ${st && v.taxable ? `<div class="rgs"><div class="rr rh"><span>GST%</span><span>Taxable</span><span>Tax</span></div>${[...rates.entries()].sort((a, b) => a[0] - b[0]).map(([g, r]) => `<div class="rr"><span>${g}%</span><span>${nfa(r.tx)}</span><span>${nfa(r.t)}</span></div>`).join('')}</div><div class="rd"></div>` : ''}
+  ${upi ? `<div class="rs">UPI: ${esc(upi)}</div>` : ''}<div class="rf">${esc(foot)}</div></div>`;
+}
+function printRcpt(id, size) {
+  const v = vch(id); if (!v || !VT[v.type].lines) return;
+  size = size || (printSize() === 'a4' ? '80' : printSize());
+  $('#print').innerHTML = rcptHTML(v, size);
+  const old = document.title; document.title = `${v.no}_receipt`;
+  setTimeout(() => { window.print(); document.title = old; }, 60);
+}
+function printSettingsHTML() {
+  const c = co(), ps = printSize();
+  return `<div class="sect">Printing</div><div class="card" id="printCard"><div class="f"><label>Print size (bills)</label><div class="seg" id="ps_size">${PSIZES.map(([k, l]) => `<button type="button" data-v="${k}" class="${ps === k ? 'on' : ''}" onclick="segPick(this)">${l}</button>`).join('')}</div></div>
+  <div class="mu" style="font-size:12px;margin:-4px 0 8px">80 mm / 58 mm prints a compact receipt for thermal printers. PDF always uses A4.</div>
+  <div class="f"><label>Receipt footer text</label><input id="ps_foot" value="${esc(c.rcptFooter || '')}" placeholder="Thank you! Visit again."></div>
+  <div class="f"><label>UPI ID on receipt (optional, printed as text)</label><input id="ps_upi" value="${esc(c.upiId || '')}" placeholder="shop@okbank" autocapitalize="off"></div>
+  <button class="btn sec full" id="ps_save">Save Printing</button></div>`;
+}
+function bindPrintSettings() {
+  const b = $('#ps_save'); if (!b) return;
+  b.onclick = async () => {
+    if (!can('company')) return denyToast();
+    const upi = $('#ps_upi').value.trim(); if (upi && !/^[\w.\-]{2,256}@[A-Za-z][\w.\-]{1,64}$/.test(upi)) return toast('UPI ID should look like name@bank');
+    const c = co(); c.printSize = segVal('ps_size') || 'a4'; c.rcptFooter = $('#ps_foot').value.trim().slice(0, 200); c.upiId = upi;
+    await saveSettings(); toast('Printing saved ✓');
+  };
 }
 
 /* ================= Parties ================= */
@@ -1751,14 +1919,14 @@ function csvRows(text) {
 }
 // Column definitions: [key, header, aliases]
 const XL_COLS = {
-  items: [['name', 'Name', ['item name', 'item']], ['hsn', 'HSN/SAC', ['hsn', 'sac', 'hsn code', 'hsn/sac code']], ['unit', 'Unit', ['uom']], ['gst', 'GST %', ['gst', 'gst rate', 'tax %', 'gst%']], ['cess', 'Cess %', ['cess', 'cess%']], ['saleRate', 'Sale Rate', ['sale price', 'selling price', 'rate']], ['purchaseRate', 'Purchase Rate', ['purchase price', 'cost']], ['openStock', 'Opening Stock', ['opening qty', 'opening']], ['lowStock', 'Low Stock', ['low stock alert', 'reorder level', 'min stock']], ['type', 'Type', ['item type']], ['batch', 'Track Batches', ['batch', 'batches', 'track batch']]],
+  items: [['name', 'Name', ['item name', 'item']], ['hsn', 'HSN/SAC', ['hsn', 'sac', 'hsn code', 'hsn/sac code']], ['unit', 'Unit', ['uom']], ['gst', 'GST %', ['gst', 'gst rate', 'tax %', 'gst%']], ['cess', 'Cess %', ['cess', 'cess%']], ['saleRate', 'Sale Rate', ['sale price', 'selling price', 'rate']], ['purchaseRate', 'Purchase Rate', ['purchase price', 'cost']], ['openStock', 'Opening Stock', ['opening qty', 'opening']], ['lowStock', 'Low Stock', ['low stock alert', 'reorder level', 'min stock']], ['type', 'Type', ['item type']], ['batch', 'Track Batches', ['batch', 'batches', 'track batch']], ['barcode', 'Barcode', ['barcode / sku', 'sku', 'bar code', 'ean', 'upc']]],
   parties: [['name', 'Name', ['party name', 'party']], ['kind', 'Type', ['kind', 'party type']], ['gstin', 'GSTIN', ['gst no', 'gst number']], ['state', 'State Code', ['state', 'state code']], ['pan', 'PAN', ['pan no']], ['phone', 'Phone', ['mobile', 'phone no']], ['email', 'Email', ['e-mail']], ['address', 'Address', []], ['openBal', 'Opening Balance', ['opening', 'opening bal']], ['drcr', 'Dr/Cr', ['dr / cr', 'drcr', 'balance type']], ['msme', 'MSME', ['msme registered', 'udyam']], ['credDays', 'Credit Days', ['credit days', 'credit period', 'due days']]]
 };
 const XL_TYPE = { finished: 'Finished', raw: 'Raw', service: 'Service' };
 const XL_KIND = { cust: 'Customer', supp: 'Supplier', both: 'Both' };
 function xlExportRows(kind) {
   const H = XL_COLS[kind].map(c => c[1]);
-  if (kind === 'items') return [H, ...[...S.items].sort((a, b) => a.name.localeCompare(b.name)).map(i => [i.name, i.hsn || '', i.unit || 'pcs', num(i.gst), num(i.cess), num(i.saleRate), num(i.purchaseRate), i.type === 'service' ? 0 : num(i.openStock), i.type === 'service' ? 0 : num(i.lowStock), XL_TYPE[i.type || 'finished'] || 'Finished', i.batch ? 'Yes' : 'No'])];
+  if (kind === 'items') return [H, ...[...S.items].sort((a, b) => a.name.localeCompare(b.name)).map(i => [i.name, i.hsn || '', i.unit || 'pcs', num(i.gst), num(i.cess), num(i.saleRate), num(i.purchaseRate), i.type === 'service' ? 0 : num(i.openStock), i.type === 'service' ? 0 : num(i.lowStock), XL_TYPE[i.type || 'finished'] || 'Finished', i.batch ? 'Yes' : 'No', i.barcode || ''])];
   return [H, ...[...S.parties].sort((a, b) => a.name.localeCompare(b.name)).map(p => { const ob = num(p.openBal); return [p.name, XL_KIND[p.kind || 'cust'] || 'Customer', p.gstin || '', p.state || '', p.pan || '', p.phone || '', p.email || '', [p.address, p.city, p.pin].filter(Boolean).join(', '), r2(Math.abs(ob)), ob < 0 ? 'Cr' : 'Dr', p.msme ? 'Yes' : 'No', num(p.credDays) || 0]; })];
 }
 function xlDownload(kind, blank) {
@@ -1773,7 +1941,7 @@ function xlValidate(kind, rows, mode) { // -> { rows: [{ n, name, st: new|update
   const hdrRow = (rows[0] || []).map(h => String(h).trim().toLowerCase()), cols = XL_COLS[kind], idx = {};
   cols.forEach(([k, h, al]) => { const i = hdrRow.findIndex(x => x === h.toLowerCase() || al.includes(x)); if (i >= 0) idx[k] = i; });
   if (idx.name === undefined) throw new Error(`Header row must have a "Name" column. Download the blank template to see the columns.`);
-  const coll = kind === 'items' ? S.items : S.parties, byName = new Map(coll.map(x => [x.name.trim().toLowerCase(), x])), seen = new Map(), out = [];
+  const coll = kind === 'items' ? S.items : S.parties, byName = new Map(coll.map(x => [x.name.trim().toLowerCase(), x])), seen = new Map(), seenBc = new Map(), out = [];
   for (let ri = 1; ri < rows.length; ri++) {
     const r = rows[ri] || []; const g = k => idx[k] === undefined ? '' : String(r[idx[k]] ?? '').trim();
     if (!r.some(x => String(x ?? '').trim())) continue;
@@ -1789,6 +1957,7 @@ function xlValidate(kind, rows, mode) { // -> { rows: [{ n, name, st: new|update
       numF('cess', 'Cess %'); numF('saleRate', 'Sale rate'); numF('purchaseRate', 'Purchase rate'); numF('openStock', 'Opening stock', { neg: true }); numF('lowStock', 'Low stock');
       const t = g('type').toLowerCase(); if (t) { const m = { finished: 'finished', 'finished goods': 'finished', raw: 'raw', 'raw material': 'raw', service: 'service' }[t]; if (!m) errs.push('Type must be Finished, Raw or Service'); else rec.type = m; }
       const bt = g('batch'); if (bt) { if (xlYes(bt)) rec.batch = true; else if (xlNo(bt)) rec.batch = false; else errs.push('Track Batches must be Yes or No'); }
+      const bc = g('barcode'); if (bc) { const be = bcErr(bc), bk = bc.toLowerCase(), tk = bcFind(bc); if (be) errs.push(be); else if (seenBc.has(bk)) errs.push(`Same barcode repeated (row ${seenBc.get(bk)})`); else if (tk && tk.name.trim().toLowerCase() !== key) errs.push(`Barcode already used by "${tk.name}"`); else { rec.barcode = bc; seenBc.set(bk, n); } }
     } else {
       const k = g('kind').toLowerCase(); if (k) { const m = { customer: 'cust', cust: 'cust', supplier: 'supp', supp: 'supp', both: 'both', 'customer + supplier': 'both' }[k]; if (!m) errs.push('Type must be Customer, Supplier or Both'); else rec.kind = m; }
       const gi = g('gstin').toUpperCase(); if (gi) { const e = gstinErr(gi); if (e) errs.push(e); else rec.gstin = gi; }
@@ -1818,6 +1987,7 @@ function xlBuild(kind, x) { // valid row -> record to save
     const r = { ...base }; ['hsn', 'unit', 'gst', 'cess', 'saleRate', 'purchaseRate', 'lowStock', 'type'].forEach(k => { if (R[k] !== undefined) r[k] = R[k]; }); if (!x.exId) r.name = R.name; // a matched record keeps its own name
     if (R.openStock !== undefined && num(R.openStock) !== num(base.openStock)) { r.openStock = R.openStock; delete r.openGd; }
     if (R.batch === true) r.batch = true; else if (R.batch === false) delete r.batch;
+    if (R.barcode) r.barcode = R.barcode;
     if (r.type === 'service') { r.openStock = 0; r.lowStock = 0; delete r.batch; delete r.openGd; }
     return r;
   }
@@ -2464,7 +2634,7 @@ async function prFile(kind) {
 /* ================= More ================= */
 function vMore() {
   hdr('More', { right: searchBtn() });
-  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ...(canPay() ? [['payroll', '👷', 'Payroll']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
+  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ['labels', '🏷', 'Barcode Labels'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ...(canPay() ? [['payroll', '👷', 'Payroll']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
   $('#main').innerHTML = `<div class="mgrid">${m.map(([h, i, l]) => `<button onclick="go('${h}')"><span class="i">${i}</span>${l}</button>`).join('')}</div>
   <div class="card"><h3>New Entry</h3><div class="btns"><button class="btn" onclick="go('new/sale')">+ Sales Invoice</button><button class="btn sec" onclick="go('new/purchase')">+ Purchase Bill</button><button class="btn ghost" onclick="go('new/quote')">+ Quotation</button></div></div>
   <div class="card"><div class="kv"><span>Business</span><b>${esc(co().name)}</b></div><div class="kv"><span>Tax mode</span><span id="moreTax">${TAXMODES.find(x => x[0] === taxMode())[1]}</span></div>${isGstCo() ? `<div class="kv"><span>GSTIN</span><span>${esc(co().gstin || '—')}</span></div>` : ''}<div class="kv"><span>Data</span><span>${S.items.length} items · ${S.parties.length} parties · ${S.vouchers.length} entries</span></div></div>`;
@@ -2593,7 +2763,7 @@ function drawVForm() {
     ${refH}
   </div>${ngH}
   <div class="sect">Items (${v.lines.length})</div>
-  <div id="vf_lines">${v.lines.map((l, i) => lineHTML(l, i)).join('')}</div>
+  ${scanHTML()}<div id="vf_lines">${v.lines.map((l, i) => lineHTML(l, i)).join('')}</div>
   <button class="btn sec full" id="vf_add" style="margin-bottom:12px">+ Add Item</button>
   <div class="card tots" id="vf_tots"></div>
   ${payLbl ? `<div class="card"><h3>${payLbl}</h3>${isWalk ? '<p class="mu" style="margin:0 0 8px;font-size:13px">Walk-in bill: full amount is treated as paid.</p>' : `<div style="display:flex;gap:8px;margin-bottom:10px"><input class="inp" id="vf_paid" inputmode="decimal" placeholder="0.00" value="${num(v.paid) || ''}"><button class="btn ghost sm" style="min-height:46px" id="vf_full">Full</button></div>`}
@@ -2628,6 +2798,7 @@ function drawVForm() {
   $('#vf_party').onclick = () => pickParty(VT[v.type].kind, pp => { v.partyId = pp.id; drawVForm(); });
   $('#vf_add').onclick = () => pickItem(null, it => addLine(it));
   $$('#vf_lines .line').forEach(bindLine);
+  bindScan(); if (F.scanFocus) { F.scanFocus = 0; const sc = $('#vf_scan'); if (sc) sc.focus({ preventScroll: true }); }
   $('#vf_save').onclick = saveVoucher;
 }
 function lineTag(l) { const v = F.v; if (!showTax(v)) return v.nonGst ? 'Non-GST' : vMode(v) === 'composition' ? 'No tax' : ''; return `GST ${num(l.gst)}%${num(l.cess) ? ' + Cess ' + num(l.cess) + '%' : ''}`; }
@@ -3050,7 +3221,7 @@ function vView(id) {
     ${v.type === 'quote' && !v.converted ? `<button class="btn ok full" style="margin-bottom:10px" id="convBtn" onclick="go('new/sale?from=${v.id}')">⚡ Convert to Invoice</button>` : ''}
     ${isDc(v.type) ? dcViewCard(v) : ''}${v.type === 'sale' && v.lines.some(l => l.dcId) ? `<div class="card" id="billDc"><div class="kv"><span>Against challan</span><span>${[...new Set(v.lines.filter(l => l.dcId).map(l => l.dcId))].map(id => vch(id) ? `<a href="#/v/${id}">${esc(vch(id).no)}</a>` : '<span class="mu">(deleted challan)</span>').join(', ')}</span></div></div>` : ''}${isOrd(v.type) ? ordViewCard(v) : ''}${(v.type === 'sale' || v.type === 'purchase') && v.lines.some(l => l.orderId) ? `<div class="card" id="billOrd"><div class="kv"><span>Against order</span><span>${[...new Set(v.lines.filter(l => l.orderId).map(l => l.orderId))].map(id => vch(id) ? `<a href="#/v/${id}">${esc(vch(id).no)}</a>` : '<span class="mu">(deleted order)</span>').join(', ')}</span></div></div>` : ''}
     <div class="f" style="margin-bottom:8px${isOrd(v.type) ? ';display:none' : ''}"><label>Print copy</label><select id="copySel"><option value="">Plain (no copy label)</option>${COPIES.map(([k, l]) => `<option value="${k}" ${v.type === 'sale' && k === 'o' ? 'selected' : ''}>${l}</option>`).join('')}<option value="all">All 3 copies</option></select></div>
-    <div class="btns" style="margin-bottom:10px"><button class="btn" onclick="printV('${v.id}')">🖨 Print</button><button class="btn sec" onclick="printV('${v.id}',1)">📄 PDF</button><button class="btn ghost" onclick="shareV('${v.id}')">💬 WhatsApp</button></div>
+    <div class="btns" style="margin-bottom:10px"><button class="btn" onclick="printV('${v.id}')">🖨 Print${printSize() === 'a4' ? '' : ' (' + printSize() + ' mm)'}</button><button class="btn sec" onclick="printV('${v.id}',1)">📄 PDF</button><button class="btn ghost" id="rcptBtn" onclick="printRcpt('${v.id}')">🧾 Print receipt</button><button class="btn ghost" onclick="shareV('${v.id}')">💬 WhatsApp</button></div>
     ${ewb || einv ? `<div class="btns" style="margin-bottom:10px">${ewb ? `<button class="btn sec sm" id="ewbJsonBtn" onclick="ewbJson('${v.id}')">⬇ E-way Bill JSON</button>` : ''}${einv ? `<button class="btn sec sm" id="einvJsonBtn" onclick="einvJson('${v.id}')">⬇ e-Invoice JSON</button><button class="btn ghost sm" id="irnBtn" onclick="irnSheet('${v.id}')">${v.irn ? 'Edit IRN' : 'Enter IRN / Ack'}</button>` : ''}</div>` : ''}
     <div class="btns" style="margin-bottom:12px">${['sale', 'dn'].includes(v.type) && v.partyId && due > 0 ? `<button class="btn ok sm" onclick="go('pay/payin?party=${v.partyId}&amt=${due}&ref=${encodeURIComponent(v.no)}')">Receive Payment</button>` : ''}${v.type === 'purchase' && due > 0 ? `<button class="btn dan sm" onclick="go('pay/payout?party=${v.partyId}&amt=${due}&ref=${encodeURIComponent(v.no)}')">Make Payment</button>` : ''}${v.type === 'sale' ? `<button class="btn ghost sm" onclick="go('new/sret?from=${v.id}')">↩ Return</button><button class="btn ghost sm" id="cnBtn" onclick="go('new/cn?from=${v.id}')">Credit Note</button><button class="btn ghost sm" id="dnBtn" onclick="go('new/dn?from=${v.id}')">Debit Note</button>` : ''}${v.type === 'purchase' ? `<button class="btn ghost sm" onclick="go('new/pret?from=${v.id}')">↪ Return</button>` : ''}<button class="btn ghost sm" onclick="go('new/${v.type}?from=${v.id}')">⧉ Copy</button><button class="btn ghost sm" onclick="go('edit/${v.id}')">✎ Edit</button><button class="btn dan sm" onclick="delV('${v.id}')">🗑 Delete</button></div>
     <div class="inv-wrap">${invoiceHTML(v, v.type === 'sale' ? COPIES[0][1] : '')}</div>`;
@@ -3077,7 +3248,8 @@ function invBatch(l) { if (l.batch === undefined || l.svc) return ''; const mt =
 function fitInv() { const w = $('.inv-wrap'); if (!w) return; const inv = $('.inv', w); inv.style.zoom = Math.min(1, (w.clientWidth - 2) / 680); }
 window.addEventListener('resize', fitInv);
 function printV(id, pdf) {
-  const v = vch(id); const cs = $('#copySel'); const k = cs ? cs.value : '';
+  const v = vch(id);
+  if (!pdf && v && printSize() !== 'a4') return printRcpt(id, printSize()); const cs = $('#copySel'); const k = cs ? cs.value : '';
   const copies = k === 'all' ? COPIES.map(x => x[1]) : [k ? COPIES.find(x => x[0] === k)[1] : ''];
   $('#print').innerHTML = copies.map((cp, i) => `<div class="pg"${i ? ' style="page-break-before:always"' : ''}>${invoiceHTML(v, cp)}</div>`).join('');
   const old = document.title; document.title = `${v.no}_${(vParty(v) || '').replace(/\W+/g, '_')}`;
@@ -4951,6 +5123,7 @@ function vSettings() {
   ${mcSettingsHTML()}
   ${expSettingsHTML()}
   ${remSettingsHTML()}
+  ${printSettingsHTML()}
   <div class="sect">Security</div><div class="card"><div class="kv"><span>App PIN Lock</span><b id="pinState">${S.settings.pin ? 'ON 🔒' : 'OFF'}</b></div>
   <div class="btns" style="margin-top:10px">${S.settings.pin ? `<button class="btn sec" onclick="lockScreen('set1')">Change PIN</button><button class="btn dan" onclick="removePin()">Remove PIN</button>` : `<button class="btn sec" id="setPinBtn" onclick="lockScreen('set1')">Set 4-digit PIN</button>`}</div></div>
   ${lockCardHTML()}
@@ -4960,6 +5133,7 @@ function vSettings() {
   ${can('reset') ? `<div class="sect">Danger Zone</div><div class="card"><button class="btn dan full" onclick="resetAll()">Delete All Data${clOn() ? ' (cloud too)' : ''}</button></div>` : ''}
   <p class="mu" style="text-align:center;font-size:12px">${APP} v${APP_VER} · ${APP_SUB} · ${clOn() ? 'Cloud Sync ON' : 'Offline · Data on device'}</p>`;
   if (CL.cfg && CL.cfg.role === 'owner') loadStaff();
+  bindPrintSettings();
   $('#sx_taxMode').onseg = m => { $('#gstOnly').style.display = m === 'nongst' ? 'none' : 'block'; $('#compBox').style.display = m === 'composition' ? 'block' : 'none'; $('#regBox').style.display = m === 'regular' ? 'block' : 'none'; };
   $('#s_save').onclick = async () => {
     if (!can('company')) return denyToast();
