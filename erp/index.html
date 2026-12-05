@@ -198,6 +198,18 @@ details.dt[open]>summary{margin-bottom:10px}
 .inv .brk{margin-top:4px}
 .inv .irn{display:flex;gap:8px;align-items:flex-start;max-width:300px}
 .inv .irn svg{flex:none}
+.okbox{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:10px;padding:8px 10px;font-size:13px}
+body.posfull #main{max-width:1280px}
+.pos{display:grid;gap:12px}@media(min-width:900px){.pos{grid-template-columns:minmax(0,1.35fr) minmax(340px,1fr);align-items:start}.posR{position:sticky;top:64px}}
+.posGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:8px}
+.posT{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 8px;min-height:84px;display:flex;flex-direction:column;justify-content:space-between;gap:4px;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+.posT:active{transform:scale(.97);background:var(--pl)}.posT b{font-size:13.5px;line-height:1.25;word-break:break-word}.posT .pr{font-weight:700;color:var(--p)}.posT small{color:var(--mu);font-size:11px}
+.posLn{display:grid;grid-template-columns:1fr auto;grid-template-areas:'n x' 'q a' 'r d';gap:6px 8px;padding:8px 0;border-bottom:1px solid #f1f2f5;align-items:center}
+.posLn .pn{grid-area:n}.posLn .posX{grid-area:x;border:0;background:none;font-size:20px;color:var(--mu);cursor:pointer}.posLn .posQ{grid-area:q}.posLn .pa{grid-area:a;text-align:right}.posLn .posRate{grid-area:r}.posLn .posLd{grid-area:d;justify-self:end}
+.posQ{display:flex;align-items:center;gap:4px}.posQ button{width:36px;height:36px;border-radius:10px;border:1px solid #e5e7eb;background:#fff;font-size:18px;cursor:pointer}.posQ input{width:60px;text-align:center;min-height:36px}
+.posRt{display:flex;align-items:center;gap:6px;font-size:12.5px}.posRt input{width:84px;min-height:32px}.posRt .lb{color:var(--mu)}
+.posAct{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.posAct .posPay{grid-column:1/-1;font-size:17px;min-height:52px}
+.posDue{font-size:18px;margin-bottom:10px}.posDue b{font-size:24px}
 .scanbx{display:flex;gap:8px;margin-bottom:8px}.scanbx input{flex:1;min-height:44px;border:1.5px dashed var(--bd,#cbd5e1);border-radius:10px;padding:0 12px;font-size:15px}
 .rcpt{font-family:'Courier New',Courier,monospace;color:#000;font-size:11.5px;line-height:1.3;margin:0 auto;padding:2mm 0}
 .rcpt.w58{font-size:9.5px}.rcpt .rc{text-align:center;font-weight:700;font-size:1.25em}.rcpt .rs,.rcpt .rt,.rcpt .rf{text-align:center}.rcpt .rt{font-weight:700;margin:2px 0}
@@ -941,16 +953,19 @@ Object.assign(I18N_EN, I18N_EN_B); ['hi', 'mr', 'gu'].forEach(L => Object.assign
 const I18N_EN_F5 = {"f5.title": "Financial Ratios", "f5.sub": "Liquidity, profitability, efficiency and leverage ratios with previous-period comparison", "f5.liq": "Liquidity", "f5.prof": "Profitability", "f5.eff": "Efficiency", "f5.lev": "Leverage", "f5.cur": "Current Ratio", "f5.quick": "Quick Ratio", "f5.cash": "Cash Ratio", "f5.wc": "Working Capital", "f5.gp": "Gross Profit %", "f5.np": "Net Profit %", "f5.opex": "Operating Expense %", "f5.roce": "Return on Capital Employed", "f5.roe": "Return on Equity", "f5.invt": "Inventory Turnover", "f5.invd": "Inventory Days", "f5.drt": "Debtor Turnover", "f5.dso": "Debtor Days (DSO)", "f5.crt": "Creditor Turnover", "f5.dpo": "Creditor Days (DPO)", "f5.ccc": "Cash Conversion Cycle", "f5.ato": "Asset Turnover", "f5.de": "Debt-Equity Ratio", "f5.icr": "Interest Coverage", "f5.dscr": "Debt Service Coverage", "f5.good": "Good", "f5.watch": "Watch", "f5.prev": "Previous", "f5.how": "How calculated", "f5.period": "Period", "f5.custom": "Custom dates", "f5.cmp": "Compared with", "f5.days": "days", "f5.times": "times", "f5.print": "Print / PDF", "f5.printMsg": "Opening print — save as PDF to share", "f5.note": "Balance-sheet figures are closing balances on the last day of the period. Turnover ratios, ROCE and ROE are annualised. Rules of thumb are general guides — compare with your own trade and discuss with your accountant.", "f5.r.nocl": "No current liabilities", "f5.r.nosales": "No sales in this period", "f5.r.ce": "Capital employed is zero or negative", "f5.r.cap": "Capital is zero or negative", "f5.r.nostock": "No stock (average stock is 0)", "f5.r.nocogs": "No cost of goods sold in this period", "f5.r.nodr": "No debtors at period end", "f5.r.nocr": "No creditors at period end", "f5.r.nopur": "No purchases in this period", "f5.r.ccc": "Needs inventory, debtor and creditor days", "f5.r.noassets": "No assets", "f5.r.noint": "No interest expense in this period", "f5.r.nods": "No loan repayments or interest in this period"};
 const I18N_F5 = {"hi": {"f5.title": "वित्तीय अनुपात", "f5.sub": "तरलता, लाभप्रदता, कार्यक्षमता और कर्ज़ अनुपात, पिछली अवधि से तुलना के साथ", "f5.liq": "तरलता", "f5.prof": "लाभप्रदता", "f5.eff": "कार्यक्षमता", "f5.lev": "कर्ज़ (लीवरेज)", "f5.cur": "चालू अनुपात", "f5.quick": "त्वरित अनुपात", "f5.cash": "नकद अनुपात", "f5.wc": "कार्यशील पूंजी", "f5.gp": "सकल लाभ %", "f5.np": "शुद्ध लाभ %", "f5.opex": "परिचालन खर्च %", "f5.roce": "लगाई गई पूंजी पर प्रतिफल", "f5.roe": "मालिक की पूंजी पर प्रतिफल", "f5.invt": "स्टॉक टर्नओवर", "f5.invd": "स्टॉक दिन", "f5.drt": "देनदार टर्नओवर", "f5.dso": "देनदार दिन (DSO)", "f5.crt": "लेनदार टर्नओवर", "f5.dpo": "लेनदार दिन (DPO)", "f5.ccc": "नकद रूपांतरण चक्र", "f5.ato": "संपत्ति टर्नओवर", "f5.de": "कर्ज़-पूंजी अनुपात", "f5.icr": "ब्याज कवरेज", "f5.dscr": "कर्ज़ चुकौती कवरेज", "f5.good": "अच्छा", "f5.watch": "ध्यान दें", "f5.prev": "पिछला", "f5.how": "कैसे निकाला", "f5.period": "अवधि", "f5.custom": "अपनी तारीखें", "f5.cmp": "तुलना", "f5.days": "दिन", "f5.times": "बार", "f5.print": "प्रिंट / PDF", "f5.printMsg": "प्रिंट खुल रहा है — शेयर के लिए PDF सेव करें", "f5.note": "बैलेंस शीट के आंकड़े अवधि के आखिरी दिन के अंतिम बैलेंस हैं। टर्नओवर अनुपात, ROCE और ROE सालाना आधार पर हैं। अच्छा / ध्यान दें सिर्फ सामान्य मार्गदर्शन है — अपने व्यापार से तुलना करें और अपने अकाउंटेंट से बात करें।", "f5.r.nocl": "कोई चालू देनदारी नहीं", "f5.r.nosales": "इस अवधि में कोई बिक्री नहीं", "f5.r.ce": "लगाई गई पूंजी शून्य या ऋणात्मक है", "f5.r.cap": "पूंजी शून्य या ऋणात्मक है", "f5.r.nostock": "कोई स्टॉक नहीं (औसत स्टॉक 0 है)", "f5.r.nocogs": "इस अवधि में बिके माल की कोई लागत नहीं", "f5.r.nodr": "अवधि के अंत में कोई देनदार नहीं", "f5.r.nocr": "अवधि के अंत में कोई लेनदार नहीं", "f5.r.nopur": "इस अवधि में कोई खरीद नहीं", "f5.r.ccc": "स्टॉक, देनदार और लेनदार दिन चाहिए", "f5.r.noassets": "कोई संपत्ति नहीं", "f5.r.noint": "इस अवधि में कोई ब्याज खर्च नहीं", "f5.r.nods": "इस अवधि में कोई लोन चुकौती या ब्याज नहीं"}, "mr": {"f5.title": "आर्थिक गुणोत्तरे", "f5.sub": "तरलता, नफा, कार्यक्षमता आणि कर्ज गुणोत्तरे, मागील कालावधीशी तुलना", "f5.liq": "तरलता", "f5.prof": "नफा क्षमता", "f5.eff": "कार्यक्षमता", "f5.lev": "कर्ज (लिव्हरेज)", "f5.cur": "चालू गुणोत्तर", "f5.quick": "त्वरित गुणोत्तर", "f5.cash": "रोख गुणोत्तर", "f5.wc": "खेळते भांडवल", "f5.gp": "ढोबळ नफा %", "f5.np": "निव्वळ नफा %", "f5.opex": "चालू खर्च %", "f5.roce": "वापरलेल्या भांडवलावरील परतावा", "f5.roe": "मालकाच्या भांडवलावरील परतावा", "f5.invt": "स्टॉक उलाढाल", "f5.invd": "स्टॉक दिवस", "f5.drt": "देणेकरी उलाढाल", "f5.dso": "देणेकरी दिवस (DSO)", "f5.crt": "घेणेकरी उलाढाल", "f5.dpo": "घेणेकरी दिवस (DPO)", "f5.ccc": "रोख रूपांतरण चक्र", "f5.ato": "मालमत्ता उलाढाल", "f5.de": "कर्ज-भांडवल गुणोत्तर", "f5.icr": "व्याज कव्हरेज", "f5.dscr": "कर्ज परतफेड कव्हरेज", "f5.good": "चांगले", "f5.watch": "लक्ष द्या", "f5.prev": "मागील", "f5.how": "कसे काढले", "f5.period": "कालावधी", "f5.custom": "स्वतःच्या तारखा", "f5.cmp": "तुलना", "f5.days": "दिवस", "f5.times": "वेळा", "f5.print": "प्रिंट / PDF", "f5.printMsg": "प्रिंट उघडत आहे — शेअर करण्यासाठी PDF सेव्ह करा", "f5.note": "ताळेबंदाचे आकडे कालावधीच्या शेवटच्या दिवसाची अंतिम शिल्लक आहेत. उलाढाल गुणोत्तरे, ROCE आणि ROE वार्षिक आधारावर आहेत. चांगले / लक्ष द्या हे फक्त सर्वसाधारण मार्गदर्शन आहे — आपल्या व्यवसायाशी तुलना करा आणि अकाउंटंटशी बोला.", "f5.r.nocl": "चालू देणी नाहीत", "f5.r.nosales": "या कालावधीत विक्री नाही", "f5.r.ce": "वापरलेले भांडवल शून्य किंवा उणे आहे", "f5.r.cap": "भांडवल शून्य किंवा उणे आहे", "f5.r.nostock": "स्टॉक नाही (सरासरी स्टॉक 0 आहे)", "f5.r.nocogs": "या कालावधीत विकलेल्या मालाची किंमत नाही", "f5.r.nodr": "कालावधीच्या शेवटी देणेकरी नाहीत", "f5.r.nocr": "कालावधीच्या शेवटी घेणेकरी नाहीत", "f5.r.nopur": "या कालावधीत खरेदी नाही", "f5.r.ccc": "स्टॉक, देणेकरी आणि घेणेकरी दिवस हवेत", "f5.r.noassets": "मालमत्ता नाही", "f5.r.noint": "या कालावधीत व्याज खर्च नाही", "f5.r.nods": "या कालावधीत कर्ज परतफेड किंवा व्याज नाही"}, "gu": {"f5.title": "નાણાકીય ગુણોત્તર", "f5.sub": "પ્રવાહિતા, નફાકારકતા, કાર્યક્ષમતા અને દેવા ગુણોત્તર, અગાઉના સમયગાળા સાથે સરખામણી", "f5.liq": "પ્રવાહિતા", "f5.prof": "નફાકારકતા", "f5.eff": "કાર્યક્ષમતા", "f5.lev": "દેવું (લીવરેજ)", "f5.cur": "ચાલુ ગુણોત્તર", "f5.quick": "ઝડપી ગુણોત્તર", "f5.cash": "રોકડ ગુણોત્તર", "f5.wc": "કાર્યકારી મૂડી", "f5.gp": "કુલ નફો %", "f5.np": "ચોખ્ખો નફો %", "f5.opex": "સંચાલન ખર્ચ %", "f5.roce": "રોકાયેલી મૂડી પર વળતર", "f5.roe": "માલિકની મૂડી પર વળતર", "f5.invt": "સ્ટોક ટર્નઓવર", "f5.invd": "સ્ટોક દિવસ", "f5.drt": "દેવાદાર ટર્નઓવર", "f5.dso": "દેવાદાર દિવસ (DSO)", "f5.crt": "લેણદાર ટર્નઓવર", "f5.dpo": "લેણદાર દિવસ (DPO)", "f5.ccc": "રોકડ રૂપાંતર ચક્ર", "f5.ato": "સંપત્તિ ટર્નઓવર", "f5.de": "દેવું-મૂડી ગુણોત્તર", "f5.icr": "વ્યાજ કવરેજ", "f5.dscr": "દેવું ચુકવણી કવરેજ", "f5.good": "સારું", "f5.watch": "ધ્યાન આપો", "f5.prev": "અગાઉનું", "f5.how": "કેવી રીતે ગણ્યું", "f5.period": "સમયગાળો", "f5.custom": "પોતાની તારીખો", "f5.cmp": "સરખામણી", "f5.days": "દિવસ", "f5.times": "વખત", "f5.print": "પ્રિન્ટ / PDF", "f5.printMsg": "પ્રિન્ટ ખુલે છે — શેર કરવા PDF સેવ કરો", "f5.note": "બેલેન્સ શીટના આંકડા સમયગાળાના છેલ્લા દિવસની અંતિમ બાકી છે. ટર્નઓવર ગુણોત્તર, ROCE અને ROE વાર્ષિક ધોરણે છે. સારું / ધ્યાન આપો ફક્ત સામાન્ય માર્ગદર્શન છે — તમારા વેપાર સાથે સરખાવો અને તમારા એકાઉન્ટન્ટ સાથે વાત કરો.", "f5.r.nocl": "કોઈ ચાલુ જવાબદારી નથી", "f5.r.nosales": "આ સમયગાળામાં કોઈ વેચાણ નથી", "f5.r.ce": "રોકાયેલી મૂડી શૂન્ય અથવા ઋણ છે", "f5.r.cap": "મૂડી શૂન્ય અથવા ઋણ છે", "f5.r.nostock": "કોઈ સ્ટોક નથી (સરેરાશ સ્ટોક 0 છે)", "f5.r.nocogs": "આ સમયગાળામાં વેચાયેલા માલની કોઈ કિંમત નથી", "f5.r.nodr": "સમયગાળાના અંતે કોઈ દેવાદાર નથી", "f5.r.nocr": "સમયગાળાના અંતે કોઈ લેણદાર નથી", "f5.r.nopur": "આ સમયગાળામાં કોઈ ખરીદી નથી", "f5.r.ccc": "સ્ટોક, દેવાદાર અને લેણદાર દિવસ જોઈએ", "f5.r.noassets": "કોઈ સંપત્તિ નથી", "f5.r.noint": "આ સમયગાળામાં કોઈ વ્યાજ ખર્ચ નથી", "f5.r.nods": "આ સમયગાળામાં કોઈ લોન ચુકવણી કે વ્યાજ નથી"}};
 Object.assign(I18N_EN, I18N_EN_F5); ['hi', 'mr', 'gu'].forEach(L => Object.assign(I18N[L], I18N_F5[L]));
+const I18N_EN_G1 = {"g1.title": "POS — Counter billing", "g1.short": "POS / Counter", "g1.summary": "Counter summary", "g1.settings": "POS settings", "g1.search": "Search item or scan barcode (F2)", "g1.godown": "Godown", "g1.all": "All", "g1.noItems": "No items found", "g1.qty": "Qty", "g1.rate": "Rate", "g1.disc": "Disc %", "g1.billDisc": "Bill discount", "g1.subTotal": "Sub Total", "g1.discount": "Discount", "g1.taxable": "Taxable", "g1.roundOff": "Round Off", "g1.total": "Total", "g1.cashSale": "Cash Sale", "g1.pickParty": "Pick customer", "g1.phone": "Phone (optional)", "g1.cart": "Bill", "g1.items": "Items", "g1.empty": "Tap an item or scan a barcode to start", "g1.hold": "Hold", "g1.recall": "Recall", "g1.clear": "Clear", "g1.pay": "Pay (F9)", "g1.lastBill": "Last bill", "g1.change": "Change due", "g1.printAgain": "Print receipt", "g1.whatsapp": "WhatsApp", "g1.openInv": "Open Sales Invoice", "g1.emptyCart": "Add at least one item", "g1.held": "Bill held", "g1.heldBills": "Held bills", "g1.noHeld": "No held bills", "g1.recalled": "Bill recalled", "g1.clearQ": "Clear this bill?", "g1.cleared": "Bill cleared", "g1.paySheet": "Payment", "g1.saveBill": "Save bill", "g1.tendered": "Amount tendered", "g1.exact": "Exact", "g1.upiTo": "Ask the customer to pay by UPI to", "g1.upiNone": "No UPI ID set — add it in Settings → Printing", "g1.cardRef": "Card ref / last 4 digits (optional)", "g1.splitLeft": "Left to pay", "g1.creditBal": "Balance on credit", "g1.creditTo": "Bill amount goes to the customer's balance", "g1.creditNeed": "Credit sale needs a customer — pick a party", "g1.lessTend": "Amount tendered is less than the bill total", "g1.splitNone": "Enter the split amounts", "g1.splitMore": "Split amounts are more than the bill total", "g1.splitShort": "Split amounts must add up to the bill total (or pick a customer for the balance on credit)", "g1.billRate": "Billing Staff can change the rate", "g1.autoPrint": "Print receipt after saving", "g1.autoWa": "Open WhatsApp after saving (when a phone number is given)", "g1.favPick": "Favourite items (shown first)", "g1.save": "Save", "g1.saved": "POS settings saved", "g1.date": "Date", "g1.bills": "Bills", "g1.sales": "Total sales", "g1.byMode": "By payment mode", "g1.mode": "Mode", "g1.count": "Count", "g1.amount": "Amount", "g1.drawer": "Cash in drawer", "g1.opening": "Opening cash", "g1.cashIn": "Cash received", "g1.chgGiven": "Change given", "g1.expected": "Expected cash in drawer", "g1.counted": "Counted cash", "g1.diff": "Difference", "g1.note": "Note (needed when cash does not match)", "g1.closedAt": "Closed", "g1.noBills": "No POS bills on this day", "g1.printX": "Print X (no close)", "g1.reprint": "Reprint Z", "g1.closeZ": "Close counter (Z)", "g1.needNote": "Enter a note for the cash difference", "g1.zDone": "Counter closed ✓", "g1.cash": "Cash", "g1.upi": "UPI", "g1.card": "Card", "g1.split": "Split", "g1.credit": "Credit", "g1.b2bQ": "{0} has a GSTIN. B2B bills go through the normal Sales Invoice. Open it with this bill?", "g1.zQ": "Close the counter for {0}? Figures go to the audit trail."};
+const I18N_G1 = {"hi": {"g1.title": "POS — काउंटर बिलिंग", "g1.short": "POS / काउंटर", "g1.summary": "काउंटर सारांश", "g1.settings": "POS सेटिंग", "g1.search": "माल खोजें या बारकोड स्कैन करें (F2)", "g1.godown": "गोदाम", "g1.all": "सभी", "g1.noItems": "कोई माल नहीं मिला", "g1.qty": "मात्रा", "g1.rate": "रेट", "g1.disc": "छूट %", "g1.billDisc": "बिल पर छूट", "g1.subTotal": "उप-योग", "g1.discount": "छूट", "g1.taxable": "कर योग्य", "g1.roundOff": "राउंड ऑफ", "g1.total": "कुल", "g1.cashSale": "नकद बिक्री", "g1.pickParty": "ग्राहक चुनें", "g1.phone": "फ़ोन (वैकल्पिक)", "g1.cart": "बिल", "g1.items": "माल", "g1.empty": "शुरू करने के लिए माल पर टैप करें या बारकोड स्कैन करें", "g1.hold": "रोकें", "g1.recall": "वापस लाएँ", "g1.clear": "साफ़ करें", "g1.pay": "भुगतान (F9)", "g1.lastBill": "पिछला बिल", "g1.change": "लौटाने की रकम", "g1.printAgain": "रसीद प्रिंट करें", "g1.whatsapp": "WhatsApp", "g1.openInv": "बिक्री बिल खोलें", "g1.emptyCart": "कम से कम एक माल जोड़ें", "g1.held": "बिल रोका गया", "g1.heldBills": "रोके गए बिल", "g1.noHeld": "कोई रोका गया बिल नहीं", "g1.recalled": "बिल वापस लाया गया", "g1.clearQ": "यह बिल साफ़ करें?", "g1.cleared": "बिल साफ़ हो गया", "g1.paySheet": "भुगतान", "g1.saveBill": "बिल सेव करें", "g1.tendered": "ग्राहक ने दी रकम", "g1.exact": "पूरी रकम", "g1.upiTo": "ग्राहक से इस UPI ID पर भुगतान करने को कहें", "g1.upiNone": "UPI ID नहीं डाली — सेटिंग → प्रिंटिंग में डालें", "g1.cardRef": "कार्ड रेफ़ / आखिरी 4 अंक (वैकल्पिक)", "g1.splitLeft": "बाकी भुगतान", "g1.creditBal": "उधार में बाकी", "g1.creditTo": "बिल की रकम ग्राहक के खाते में उधार जाएगी", "g1.creditNeed": "उधार बिक्री के लिए ग्राहक ज़रूरी है — पार्टी चुनें", "g1.lessTend": "दी गई रकम बिल की कुल रकम से कम है", "g1.splitNone": "बँटवारे की रकमें डालें", "g1.splitMore": "बँटवारे की रकमें बिल से ज़्यादा हैं", "g1.splitShort": "बँटवारे की रकमों का जोड़ बिल के बराबर होना चाहिए (या बाकी उधार के लिए ग्राहक चुनें)", "g1.billRate": "बिलिंग स्टाफ रेट बदल सकता है", "g1.autoPrint": "सेव करने के बाद रसीद प्रिंट करें", "g1.autoWa": "सेव करने के बाद WhatsApp खोलें (फ़ोन नंबर हो तो)", "g1.favPick": "पसंदीदा माल (पहले दिखेंगे)", "g1.save": "सेव करें", "g1.saved": "POS सेटिंग सेव हो गई", "g1.date": "तारीख", "g1.bills": "बिल", "g1.sales": "कुल बिक्री", "g1.byMode": "भुगतान के तरीके अनुसार", "g1.mode": "तरीका", "g1.count": "संख्या", "g1.amount": "रकम", "g1.drawer": "दराज़ में नकद", "g1.opening": "शुरुआती नकद", "g1.cashIn": "मिला नकद", "g1.chgGiven": "लौटाई गई रकम", "g1.expected": "दराज़ में होना चाहिए", "g1.counted": "गिना हुआ नकद", "g1.diff": "अंतर", "g1.note": "नोट (नकद न मिले तो ज़रूरी)", "g1.closedAt": "बंद किया", "g1.noBills": "इस दिन कोई POS बिल नहीं", "g1.printX": "X प्रिंट (बंद किए बिना)", "g1.reprint": "Z दोबारा प्रिंट", "g1.closeZ": "काउंटर बंद करें (Z)", "g1.needNote": "नकद अंतर के लिए नोट लिखें", "g1.zDone": "काउंटर बंद हो गया ✓", "g1.cash": "नकद", "g1.upi": "UPI", "g1.card": "कार्ड", "g1.split": "बाँटकर", "g1.credit": "उधार", "g1.b2bQ": "{0} का GSTIN है। B2B बिल सामान्य बिक्री बिल से बनते हैं। इस बिल के साथ उसे खोलें?", "g1.zQ": "{0} के लिए काउंटर बंद करें? आँकड़े ऑडिट ट्रेल में जाएँगे।"}, "mr": {"g1.title": "POS — काउंटर बिलिंग", "g1.short": "POS / काउंटर", "g1.summary": "काउंटर सारांश", "g1.settings": "POS सेटिंग", "g1.search": "माल शोधा किंवा बारकोड स्कॅन करा (F2)", "g1.godown": "गोदाम", "g1.all": "सर्व", "g1.noItems": "माल सापडला नाही", "g1.qty": "नग", "g1.rate": "दर", "g1.disc": "सूट %", "g1.billDisc": "बिलावर सूट", "g1.subTotal": "उप-एकूण", "g1.discount": "सूट", "g1.taxable": "करपात्र", "g1.roundOff": "राउंड ऑफ", "g1.total": "एकूण", "g1.cashSale": "रोख विक्री", "g1.pickParty": "ग्राहक निवडा", "g1.phone": "फोन (ऐच्छिक)", "g1.cart": "बिल", "g1.items": "माल", "g1.empty": "सुरू करण्यासाठी मालावर टॅप करा किंवा बारकोड स्कॅन करा", "g1.hold": "थांबवा", "g1.recall": "परत आणा", "g1.clear": "साफ करा", "g1.pay": "पैसे घ्या (F9)", "g1.lastBill": "मागील बिल", "g1.change": "परत द्यायची रक्कम", "g1.printAgain": "पावती प्रिंट करा", "g1.whatsapp": "WhatsApp", "g1.openInv": "विक्री बिल उघडा", "g1.emptyCart": "किमान एक माल जोडा", "g1.held": "बिल थांबवले", "g1.heldBills": "थांबवलेली बिले", "g1.noHeld": "थांबवलेले बिल नाही", "g1.recalled": "बिल परत आणले", "g1.clearQ": "हे बिल साफ करायचे?", "g1.cleared": "बिल साफ झाले", "g1.paySheet": "पेमेंट", "g1.saveBill": "बिल सेव्ह करा", "g1.tendered": "ग्राहकाने दिलेली रक्कम", "g1.exact": "पूर्ण रक्कम", "g1.upiTo": "ग्राहकाला या UPI ID वर पैसे पाठवायला सांगा", "g1.upiNone": "UPI ID टाकलेला नाही — सेटिंग → प्रिंटिंग मध्ये टाका", "g1.cardRef": "कार्ड रेफ / शेवटचे 4 अंक (ऐच्छिक)", "g1.splitLeft": "बाकी रक्कम", "g1.creditBal": "उधारीत बाकी", "g1.creditTo": "बिलाची रक्कम ग्राहकाच्या खात्यावर उधार जाईल", "g1.creditNeed": "उधार विक्रीसाठी ग्राहक हवा — पार्टी निवडा", "g1.lessTend": "दिलेली रक्कम बिलाच्या एकूण रकमेपेक्षा कमी आहे", "g1.splitNone": "विभागणीच्या रकमा टाका", "g1.splitMore": "विभागणीच्या रकमा बिलापेक्षा जास्त आहेत", "g1.splitShort": "विभागणीच्या रकमांची बेरीज बिलाएवढी हवी (किंवा बाकी उधारीसाठी ग्राहक निवडा)", "g1.billRate": "बिलिंग स्टाफ दर बदलू शकतो", "g1.autoPrint": "सेव्ह केल्यावर पावती प्रिंट करा", "g1.autoWa": "सेव्ह केल्यावर WhatsApp उघडा (फोन नंबर असल्यास)", "g1.favPick": "आवडता माल (आधी दिसेल)", "g1.save": "सेव्ह करा", "g1.saved": "POS सेटिंग सेव्ह झाली", "g1.date": "तारीख", "g1.bills": "बिले", "g1.sales": "एकूण विक्री", "g1.byMode": "पेमेंट प्रकारानुसार", "g1.mode": "प्रकार", "g1.count": "संख्या", "g1.amount": "रक्कम", "g1.drawer": "ड्रॉवरमधील रोख", "g1.opening": "सुरुवातीची रोख", "g1.cashIn": "मिळालेली रोख", "g1.chgGiven": "परत दिलेली रक्कम", "g1.expected": "ड्रॉवरमध्ये असायला हवी", "g1.counted": "मोजलेली रोख", "g1.diff": "फरक", "g1.note": "नोंद (रोख जुळत नसल्यास आवश्यक)", "g1.closedAt": "बंद केले", "g1.noBills": "या दिवशी POS बिल नाही", "g1.printX": "X प्रिंट (बंद न करता)", "g1.reprint": "Z पुन्हा प्रिंट", "g1.closeZ": "काउंटर बंद करा (Z)", "g1.needNote": "रोख फरकासाठी नोंद लिहा", "g1.zDone": "काउंटर बंद झाले ✓", "g1.cash": "रोख", "g1.upi": "UPI", "g1.card": "कार्ड", "g1.split": "विभागून", "g1.credit": "उधार", "g1.b2bQ": "{0} चा GSTIN आहे. B2B बिले नेहमीच्या विक्री बिलातून होतात. हे बिल घेऊन ते उघडायचे?", "g1.zQ": "{0} साठी काउंटर बंद करायचे? आकडे ऑडिट ट्रेलमध्ये जातील."}, "gu": {"g1.title": "POS — કાઉન્ટર બિલિંગ", "g1.short": "POS / કાઉન્ટર", "g1.summary": "કાઉન્ટર સારાંશ", "g1.settings": "POS સેટિંગ", "g1.search": "માલ શોધો અથવા બારકોડ સ્કેન કરો (F2)", "g1.godown": "ગોડાઉન", "g1.all": "બધા", "g1.noItems": "કોઈ માલ મળ્યો નથી", "g1.qty": "જથ્થો", "g1.rate": "ભાવ", "g1.disc": "વળતર %", "g1.billDisc": "બિલ પર વળતર", "g1.subTotal": "પેટા સરવાળો", "g1.discount": "વળતર", "g1.taxable": "કરપાત્ર", "g1.roundOff": "રાઉન્ડ ઑફ", "g1.total": "કુલ", "g1.cashSale": "રોકડ વેચાણ", "g1.pickParty": "ગ્રાહક પસંદ કરો", "g1.phone": "ફોન (વૈકલ્પિક)", "g1.cart": "બિલ", "g1.items": "માલ", "g1.empty": "શરૂ કરવા માલ પર ટેપ કરો અથવા બારકોડ સ્કેન કરો", "g1.hold": "રોકો", "g1.recall": "પાછું લાવો", "g1.clear": "સાફ કરો", "g1.pay": "ચુકવણી (F9)", "g1.lastBill": "છેલ્લું બિલ", "g1.change": "પાછા આપવાની રકમ", "g1.printAgain": "રસીદ પ્રિન્ટ કરો", "g1.whatsapp": "WhatsApp", "g1.openInv": "વેચાણ બિલ ખોલો", "g1.emptyCart": "ઓછામાં ઓછો એક માલ ઉમેરો", "g1.held": "બિલ રોક્યું", "g1.heldBills": "રોકેલા બિલ", "g1.noHeld": "કોઈ રોકેલું બિલ નથી", "g1.recalled": "બિલ પાછું લાવ્યા", "g1.clearQ": "આ બિલ સાફ કરવું છે?", "g1.cleared": "બિલ સાફ થયું", "g1.paySheet": "ચુકવણી", "g1.saveBill": "બિલ સેવ કરો", "g1.tendered": "ગ્રાહકે આપેલી રકમ", "g1.exact": "પૂરી રકમ", "g1.upiTo": "ગ્રાહકને આ UPI ID પર ચુકવણી કરવા કહો", "g1.upiNone": "UPI ID નાખ્યું નથી — સેટિંગ → પ્રિન્ટિંગમાં નાખો", "g1.cardRef": "કાર્ડ રેફ / છેલ્લા 4 અંક (વૈકલ્પિક)", "g1.splitLeft": "બાકી ચુકવણી", "g1.creditBal": "ઉધારમાં બાકી", "g1.creditTo": "બિલની રકમ ગ્રાહકના ખાતે ઉધાર જશે", "g1.creditNeed": "ઉધાર વેચાણ માટે ગ્રાહક જરૂરી છે — પાર્ટી પસંદ કરો", "g1.lessTend": "આપેલી રકમ બિલની કુલ રકમથી ઓછી છે", "g1.splitNone": "વહેંચણીની રકમો નાખો", "g1.splitMore": "વહેંચણીની રકમો બિલથી વધુ છે", "g1.splitShort": "વહેંચણીની રકમોનો સરવાળો બિલ જેટલો હોવો જોઈએ (અથવા બાકી ઉધાર માટે ગ્રાહક પસંદ કરો)", "g1.billRate": "બિલિંગ સ્ટાફ ભાવ બદલી શકે", "g1.autoPrint": "સેવ કર્યા પછી રસીદ પ્રિન્ટ કરો", "g1.autoWa": "સેવ કર્યા પછી WhatsApp ખોલો (ફોન નંબર હોય તો)", "g1.favPick": "મનપસંદ માલ (પહેલા દેખાશે)", "g1.save": "સેવ કરો", "g1.saved": "POS સેટિંગ સેવ થયું", "g1.date": "તારીખ", "g1.bills": "બિલ", "g1.sales": "કુલ વેચાણ", "g1.byMode": "ચુકવણીની રીત પ્રમાણે", "g1.mode": "રીત", "g1.count": "સંખ્યા", "g1.amount": "રકમ", "g1.drawer": "ડ્રોઅરમાં રોકડ", "g1.opening": "શરૂઆતની રોકડ", "g1.cashIn": "મળેલી રોકડ", "g1.chgGiven": "પાછી આપેલી રકમ", "g1.expected": "ડ્રોઅરમાં હોવી જોઈએ", "g1.counted": "ગણેલી રોકડ", "g1.diff": "તફાવત", "g1.note": "નોંધ (રોકડ ન મળે તો જરૂરી)", "g1.closedAt": "બંધ કર્યું", "g1.noBills": "આ દિવસે કોઈ POS બિલ નથી", "g1.printX": "X પ્રિન્ટ (બંધ કર્યા વગર)", "g1.reprint": "Z ફરી પ્રિન્ટ", "g1.closeZ": "કાઉન્ટર બંધ કરો (Z)", "g1.needNote": "રોકડ તફાવત માટે નોંધ લખો", "g1.zDone": "કાઉન્ટર બંધ થયું ✓", "g1.cash": "રોકડ", "g1.upi": "UPI", "g1.card": "કાર્ડ", "g1.split": "વહેંચીને", "g1.credit": "ઉધાર", "g1.b2bQ": "{0} નો GSTIN છે. B2B બિલ સામાન્ય વેચાણ બિલથી બને છે. આ બિલ સાથે તે ખોલવું છે?", "g1.zQ": "{0} માટે કાઉન્ટર બંધ કરવું છે? આંકડા ઑડિટ ટ્રેલમાં જશે."}};
+Object.assign(I18N_EN, I18N_EN_G1); ['hi', 'mr', 'gu'].forEach(L => Object.assign(I18N[L], I18N_G1[L]));
 function lang() { try { const l = localStorage.getItem('erpLang'); return l && I18N[l] ? l : 'en'; } catch (e) { return 'en'; } }
 function setLang(l) { try { if (l && I18N[l]) localStorage.setItem('erpLang', l); else localStorage.removeItem('erpLang'); } catch (e) { } document.documentElement.lang = lang(); }
 function invLang() { try { const l = localStorage.getItem('erpInvLang'); return l && I18N[l] ? l : 'en'; } catch (e) { return 'en'; } }
 function setInvLang(l) { try { if (l && I18N[l]) localStorage.setItem('erpInvLang', l); else localStorage.removeItem('erpInvLang'); } catch (e) { } }
 function t(key, fb, L) { L = L || lang(); if (L !== 'en') { const d = I18N[L]; if (d && d[key]) return d[key]; } return fb != null ? fb : (I18N_EN[key] != null ? I18N_EN[key] : key); }
 // English text -> key (invoice and language-name keys are used only by name)
-const I18N_REV = (() => { const m = new Map(); Object.entries(I18N_EN).forEach(([k, en]) => { if (/^(inv|lang|mon|monF|wa|ps)\./.test(k) || en.includes('{0}') || en.includes('\n') || m.has(en)) return; m.set(en, k); }); return m; })();
+const I18N_REV = (() => { const m = new Map(); Object.entries(I18N_EN).forEach(([k, en]) => { if (/^(inv|lang|mon|monF|wa|ps|g1)\./.test(k) || en.includes('{0}') || en.includes('\n') || m.has(en)) return; m.set(en, k); }); return m; })();
 const I18N_PFX = [...I18N_REV.keys()].filter(s => s.length > 2).sort((a, b) => b.length - a.length);
 // placeholder entries: 'Payslip for {0}' -> regex; captured parts are translated too (or month-translated)
-const I18N_PH = Object.entries(I18N_EN).filter(([k, en]) => en.includes('{0}') && !/^(wa|ps|inv|lang)\./.test(k) && !en.includes('\n'))
+const I18N_PH = Object.entries(I18N_EN).filter(([k, en]) => en.includes('{0}') && !/^(wa|ps|inv|lang|g1)\./.test(k) && !en.includes('\n'))
   .map(([k, en]) => [new RegExp('^' + en.split(/(\{\d\})/).map(x => /^\{\d\}$/.test(x) ? '(.+?)' : x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$'), k, (en.match(/\{\d\}/g) || []).map(x => +x[1])]).sort((a, b) => b[0].source.length - a[0].source.length);
 function tf(key, en, ...a) { return String(t(key, en)).replace(/\{(\d)\}/g, (m, i) => a[+i] != null ? a[+i] : m); }
 // month names in on-screen dates only (a digit must be next to the month, so "May Traders" is untouched)
@@ -1001,7 +1016,9 @@ function trMsg(s) {
 // which routes get translated: 'all' = whole screen, 'head' = headings only
 const I18N_ROUTES = { home: 'all', bill: 'all', stock: 'all', party: 'all', more: 'all', new: 'all', edit: 'all', pay: 'all', item: 'all', partyf: 'all', p: 'all', v: 'all', search: 'all', exp: 'all', settings: 'head',
   // F4b
-  reports: 'all', r: 'r', ageing: 'all', accounts: 'all', acv: 'all', brs: 'all', cheques: 'all', loans: 'all', loan: 'all', fa: 'all', budget: 'all', orders: 'all', prod: 'all', stx: 'all', godowns: 'all', boms: 'all', bom: 'all', canmake: 'all', payroll: 'all', emp: 'all', payslip: 'all', compliance: 'cmp' };
+  reports: 'all', r: 'r', ageing: 'all', accounts: 'all', acv: 'all', brs: 'all', cheques: 'all', loans: 'all', loan: 'all', fa: 'all', budget: 'all', orders: 'all', prod: 'all', stx: 'all', godowns: 'all', boms: 'all', bom: 'all', canmake: 'all', payroll: 'all', emp: 'all', payslip: 'all', compliance: 'cmp',
+  // G1
+  pos: 'all' };
 // reports translated in full; every other report gets its headings, tabs and period chips only (GST return bodies stay English)
 const I18N_REP_FULL = ['stock', 'daybook', 'ledger', 'tb', 'pl', 'bs', 'ageing', 'expiry', 'gstock', 'bstock', 'dcout', 'canmake', 'budget', 'ratios'];
 function i18nScope() {
@@ -1131,7 +1148,7 @@ function parseHash() {
   const q = {}; (qs || '').split('&').filter(Boolean).forEach(p => { const [k, v] = p.split('='); q[k] = decodeURIComponent(v || ''); });
   return { parts: path.split('/'), q };
 }
-const FORM_ROUTES = ['new', 'edit', 'pay', 'prod', 'exp', 'acv', 'stx'];
+const FORM_ROUTES = ['new', 'edit', 'pay', 'prod', 'exp', 'acv', 'stx', 'pos'];
 function render() {
   const { parts, q } = parseHash(); const a = parts[0];
   if (!FORM_ROUTES.includes(a) && q.ret !== '1') F = null;
@@ -1146,7 +1163,7 @@ function route() {
   const { parts, q } = parseHash(); const [a, b, c] = parts;
   if (!routeAllowed(a, b)) { denyToast(); return replaceTo('home'); }
   $('#main').innerHTML = ''; const fab = $('#fab'); if (fab) fab.remove();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, 0); document.body.classList.toggle('posfull', a === 'pos');
   const tabViews = { home: vHome, bill: vBills, stock: vStock, party: vParties, more: vMore };
   try {
     if (tabViews[a]) { setTabs(a); return tabViews[a](q); }
@@ -1191,6 +1208,7 @@ function route() {
       case 'cheques': return vCheques();
       case 'loans': return vLoans();
       case 'loan': return b === 'new' ? vLoanForm(q) : vLoan(b);
+      case 'pos': return vPosScreen(b);
       default: go('home');
     }
   } catch (e) { console.warn(e); $('#main').innerHTML = emptyBox('⚠️', 'Something went wrong', esc(e.message)); }
@@ -1291,6 +1309,7 @@ function vHome() {
     <button onclick="go('pay/payin')"><span class="i">⬇</span>Payment In</button>
     <button onclick="go('exp/new')"><span class="i">💸</span>Expense</button>
   </div>
+  <button class="btn sec full" id="posQuick" style="margin:-4px 0 12px" onclick="go('pos')">🧾 ${PT('short', 'POS / Counter')}</button>
   <div class="card"><h3>Sales — Last 7 Days</h3><svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="7 day sales chart">${bars}<line x1="0" x2="${W}" y1="${H - 20}" y2="${H - 20}" stroke="#e5e7eb"/></svg></div>
   ${dashHTML()}
   <div class="sect">Top 5 Items (this month)</div>
@@ -1546,7 +1565,7 @@ function rcptHTML(v, size) {
   const rates = new Map(); v.lines.forEach(l => { const k = num(l.gst); const r = rates.get(k) || { tx: 0, t: 0 }; r.tx += num(l.taxable); r.t += num(l.c) + num(l.s) + num(l.i); rates.set(k, r); });
   const due = r2(v.total - num(v.paid) - num(v.tds)), upi = String(c.upiId || '').trim(), foot = String(c.rcptFooter || '').trim() || 'Thank you! Visit again.';
   const lines = v.lines.map(l => `<div class="ri"><div>${esc(l.name)}</div>${row(`${qf(l.qty)} ${esc(l.unit)} × ${nfa(l.rate)}${num(l.disc) ? ` −${num(l.disc)}%` : ''}`, nfa(l.taxable))}</div>`).join('');
-  const hmm = Math.round(95 + v.lines.length * 9 + (st ? rates.size * 4 + 16 : 0) + (upi ? 5 : 0) + (p ? 5 : 0) + Math.ceil(foot.length / cw) * 4 + (num(v.paid) ? 10 : 0));
+  const hmm = Math.round(95 + v.lines.length * 9 + (st ? rates.size * 4 + 16 : 0) + (upi ? 5 : 0) + (p ? 5 : 0) + Math.ceil(foot.length / cw) * 4 + (num(v.paid) ? 10 : 0) + (v.ctr ? 4 * ((v.ctr.pays || []).length + (v.ctr.tend != null ? 2 : 0)) : 0));
   return `<style>@media print{@page{size:${size}mm ${hmm}mm;margin:0}}</style><div class="rcpt w${size}" data-size="${size}" style="width:${wmm}mm">
   <div class="rc">${esc(c.name)}</div>${c.address || c.city ? `<div class="rs">${esc([String(c.address || '').split('\n')[0], c.city].filter(Boolean).join(', '))}</div>` : ''}${c.phone ? `<div class="rs">Ph: ${esc(c.phone)}</div>` : ''}${isGstCo() && c.gstin ? `<div class="rs">GSTIN: ${esc(c.gstin)}</div>` : ''}
   <div class="rd"></div><div class="rt">${ibT(docTitle(v))}</div>${row(ib('No', 'inv.no') + ': ' + esc(v.no), fd(v.date))}${p ? `<div>To: ${esc(p.name)}</div>` : v.walkName ? `<div>To: ${esc(v.walkName)}</div>` : ''}
@@ -1554,7 +1573,7 @@ function rcptHTML(v, size) {
   ${row('Items: ' + v.lines.length + ' · Qty: ' + qf(v.lines.reduce((s, l) => s + num(l.qty), 0)), '')}
   ${num(v.discount) ? row(ib('Discount', 'inv.discount'), '−' + nfa(v.discount)) : ''}${st ? row('Taxable', nfa(v.taxable)) + (v.inter ? row('IGST', nfa(v.igst)) : row('CGST', nfa(v.cgst)) + row('SGST', nfa(v.sgst))) + (num(v.cess) ? row('Cess', nfa(v.cess)) : '') : ''}${num(v.tcs) ? row(`TCS @ ${num(v.tcsRate)}%`, nfa(v.tcs)) : ''}${num(v.roundOff) ? row(ib('Round off', 'inv.roundOff'), nfa(v.roundOff)) : ''}
   <div class="rd"></div>${row(ib('TOTAL', 'inv.total'), '₹' + nfa(v.total), 'rtot')}<div class="rd"></div>
-  ${!NOPOST(v.type) && num(v.paid) ? row(`${ib('Paid', 'inv.paid')} (${esc(v.mode || 'Cash')})`, nfa(v.paid)) + row(ib('Balance', 'inv.balance'), nfa(due)) : ''}
+  ${!NOPOST(v.type) && v.ctr && (v.ctr.pays || []).length ? `<div class="rpay">${v.ctr.pays.map(p => row(p.m === 'Credit' ? `${ib('Balance', 'inv.balance')} (Credit)` : `${ib('Paid', 'inv.paid')} (${esc(p.m)})`, nfa(p.a))).join('')}${v.ctr.tend != null ? row('Tendered', nfa(v.ctr.tend)) + row('Change', nfa(v.ctr.chg)) : ''}${v.ctr.ref ? row('Card ref', esc(v.ctr.ref)) : ''}</div>` : !NOPOST(v.type) && num(v.paid) ? row(`${ib('Paid', 'inv.paid')} (${esc(v.mode || 'Cash')})`, nfa(v.paid)) + row(ib('Balance', 'inv.balance'), nfa(due)) : ''}
   ${st && v.taxable ? `<div class="rgs"><div class="rr rh"><span>GST%</span><span>Taxable</span><span>Tax</span></div>${[...rates.entries()].sort((a, b) => a[0] - b[0]).map(([g, r]) => `<div class="rr"><span>${g}%</span><span>${nfa(r.tx)}</span><span>${nfa(r.t)}</span></div>`).join('')}</div><div class="rd"></div>` : ''}
   ${upi ? `<div class="rs">UPI: ${esc(upi)}</div>` : ''}<div class="rf">${esc(foot)}</div></div>`;
 }
@@ -1582,6 +1601,379 @@ function bindPrintSettings() {
     await saveSettings(); toast('Printing saved ✓');
   };
 }
+
+/* ================= POS counter billing (G1) =================
+   A POS bill is a normal Sales Invoice: type 'sale', same number series, GST calc (calcVoucher), stock, FEFO batch, godown,
+   expiry / stock / approval checks and audit, all through saveVoucher(). Extra data on the bill: v.ctr = { pays: [{ m: 'Cash' | 'UPI' |
+   'Card' | 'Credit', a }], tend, chg, bd: { k: 'amt' | 'pct', x }, ref, cv }, v.walkPhone. Ledgers: v.paid / v.mode as on any bill (Cash -> Cash,
+   UPI / Card -> Bank). A split of cash and UPI / Card is one bill (paid = cash + UPI + card, mode Cash) plus one Contra (Dr Bank, Cr Cash) for the
+   UPI / Card part, so Cash and Bank end right while compute() / postings() stay unchanged. Bill discount is spread over the lines (line disc %),
+   so it reduces the taxable value exactly as a line discount on the normal invoice. Held bills and the counter day (opening / counted cash)
+   are stored on this device only (localStorage); the Z close is written to the audit trail. */
+const POS_MODES = [['Cash', 'g1.cash'], ['UPI', 'g1.upi'], ['Card', 'g1.card'], ['Split', 'g1.split'], ['Credit', 'g1.credit']];
+const POS = { v: null, bd: { k: 'amt', x: 0 }, q: '', cat: '', last: null, gd: null };
+const PT = (k, en) => t('g1.' + k, en);
+function posCfg() { const p = (S.settings && S.settings.pos) || {}; return { fav: Array.isArray(p.fav) ? p.fav : [], billRate: !!p.billRate, print: p.print !== false, wa: !!p.wa }; }
+function posCanRate() { const r = ROLE(); return r === 'owner' || r === 'manager' || (r === 'billing' && posCfg().billRate); }
+function posNewV() { const c = co(); return { id: uid(), type: 'sale', date: today(), partyId: null, walkName: 'Cash Sale', walkPhone: '', lines: [], notes: '', paid: 0, mode: 'Cash', taxMode: c.taxMode || 'regular', expLut: !!c.lut }; }
+function lsGet(k, d) { try { const x = JSON.parse(localStorage.getItem(k) || 'null'); return x == null ? d : x; } catch (e) { return d; } }
+function lsSet(k, x) { try { localStorage.setItem(k, JSON.stringify(x)); } catch (e) { } }
+function posSaveCart() { lsSet('erpPosCart', { v: POS.v, bd: POS.bd }); }
+function posLoad() {
+  if (POS.v) return;
+  const c = lsGet('erpPosCart', null);
+  if (c && c.v && Array.isArray(c.v.lines)) { POS.v = c.v; POS.bd = c.bd || { k: 'amt', x: 0 }; POS.v.date = today(); } else { POS.v = posNewV(); POS.bd = { k: 'amt', x: 0 }; }
+}
+function posF() { F = { route: '#/pos', v: POS.v, isNew: true, pos: true, open: {}, gd: POS.gd }; return F; }
+// bill discount (₹ or %) spread over the lines on top of each line's own discount (l.ld %) -> l.disc for calcVoucher
+function posApplyDisc(v, bd) {
+  const amts = v.lines.map(l => num(l.qty) * num(l.rate)), base = v.lines.map((l, i) => amts[i] - amts[i] * Math.min(100, Math.max(0, num(l.ld))) / 100);
+  const tot = base.reduce((s, x) => s + x, 0), k = bd && bd.k === 'pct' ? 'pct' : 'amt';
+  let x = Math.max(0, num(bd && bd.x)); if (k === 'pct') x = Math.min(100, x); else x = Math.min(x, r2(tot));
+  const share = base.map(() => 0);
+  if (x && tot > 0) {
+    if (k === 'pct') base.forEach((b, i) => { share[i] = b * x / 100; });
+    else { let left = r2(x), lastI = -1; base.forEach((b, i) => { if (b > 0) lastI = i; }); base.forEach((b, i) => { if (b <= 0) return; if (i === lastI) { share[i] = left; return; } const s = r2(x * b / tot); share[i] = s; left = r2(left - s); }); }
+  }
+  v.lines.forEach((l, i) => { const a = amts[i]; l.disc = a > 0 ? Math.min(100, ((a - base[i]) + share[i]) / a * 100) : 0; });
+  calcVoucher(v); return v;
+}
+function posBdAmt() { const v = POS.v; return r2(v.lines.reduce((s, l) => { const a = num(l.qty) * num(l.rate); return s + a * Math.min(100, Math.max(0, num(l.ld))) / 100; }, 0)); }
+function posTop() { // qty sold per item in the last 90 days
+  const from = addDays(today(), -90), m = new Map();
+  S.vouchers.forEach(v => { if (v.type !== 'sale' || v.date < from) return; (v.lines || []).forEach(l => m.set(l.itemId, (m.get(l.itemId) || 0) + num(l.qty))); });
+  return m;
+}
+function posItems() {
+  const q = POS.q.trim().toLowerCase(), cat = POS.cat;
+  let list;
+  if (q) list = S.items.filter(i => (i.name + ' ' + (i.barcode || '') + ' ' + (i.hsn || '') + ' ' + (i.category || '')).toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+  else {
+    const fav = posCfg().fav.map(id => item(id)).filter(Boolean), top = posTop(), seen = new Set(fav.map(i => i.id));
+    const sold = S.items.filter(i => !seen.has(i.id) && i.type !== 'raw' && (top.get(i.id) || 0) > 0).sort((a, b) => (top.get(b.id) || 0) - (top.get(a.id) || 0) || a.name.localeCompare(b.name));
+    sold.forEach(i => seen.add(i.id));
+    const rest = S.items.filter(i => !seen.has(i.id) && i.type !== 'raw').sort((a, b) => a.name.localeCompare(b.name));
+    list = [...fav, ...sold, ...rest];
+  }
+  if (cat) list = list.filter(i => (i.category || '') === cat);
+  return list.slice(0, 48);
+}
+function posCats() { return [...new Set(S.items.map(i => String(i.category || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
+function vPosScreen(sub) {
+  if (sub === 'day') return vPosDay();
+  posLoad(); posF();
+  hdr(PT('title', 'POS — Counter billing'), { back: true, right: `<button class="hbtn" id="posDayBtn" aria-label="${esc(PT('summary', 'Counter summary'))}" title="${esc(PT('summary', 'Counter summary'))}" onclick="go('pos/day')">🧮</button>${can('masters') ? `<button class="hbtn" id="posSetBtn" aria-label="${esc(PT('settings', 'POS settings'))}" onclick="posSettings()">⚙️</button>` : ''}` });
+  const cats = posCats(), cam = 'BarcodeDetector' in window;
+  $('#main').innerHTML = `<div class="pos" id="posWrap"><div class="posL">
+    <div class="scanbx"><input id="pos_q" placeholder="${esc(PT('search', 'Search item or scan barcode (F2)'))}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" value="${esc(POS.q)}">${cam ? '<button type="button" class="btn ghost sm" id="pos_cam" aria-label="Scan with camera">📷</button>' : ''}</div>
+    <div class="mu" id="vf_scanMsg" style="font-size:12px;margin:-6px 4px 8px;min-height:15px"></div>
+    ${gdMulti() ? `<div class="f" id="posGdF"><label>${PT('godown', 'Godown')}</label><select id="pos_gd">${gdList().map(g => `<option value="${esc(g.id)}" ${g.id === (POS.gd || gdList()[0].id) ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>` : ''}
+    ${cats.length ? `<div class="chips" id="posCats"><button class="chip ${!POS.cat ? 'on' : ''}" data-cat="">${PT('all', 'All')}</button>${cats.map(c => `<button class="chip ${POS.cat === c ? 'on' : ''}" data-cat="${esc(c)}" data-noi18n>${esc(c)}</button>`).join('')}</div>` : ''}
+    <div class="posGrid" id="posGrid"></div></div>
+    <div class="posR"><div id="posLast"></div><div class="card" id="posCust"></div><div class="card" id="posCart"></div><div class="card" id="posTot"></div>
+    <div class="posAct" id="posAct"></div></div></div>`;
+  const qi = $('#pos_q');
+  qi.oninput = () => { POS.q = qi.value; posDrawGrid(); };
+  qi.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); posEnter(qi.value); } };
+  qi.onpaste = e => { const tx = ((e.clipboardData || window.clipboardData) || { getData: () => '' }).getData('text'); if (tx && /[\r\n]/.test(tx.trim())) { e.preventDefault(); tx.split(/[\r\n]+/).map(x => x.trim()).filter(Boolean).forEach(c => posEnter(c)); } };
+  const cb = $('#pos_cam'); if (cb) cb.onclick = () => { posF(); camScan(); };
+  const gs = $('#pos_gd'); if (gs) { POS.gd = gs.value; gs.onchange = () => { POS.gd = gs.value; F_GD = gs.value; posF(); }; }
+  $$('#posCats .chip').forEach(b => b.onclick = () => { POS.cat = b.dataset.cat; $$('#posCats .chip').forEach(x => x.classList.toggle('on', x === b)); posDrawGrid(); });
+  posDrawGrid(); posDrawCart();
+  if (window.matchMedia && matchMedia('(pointer:fine)').matches) setTimeout(() => { const x = $('#pos_q'); if (x && !$('#ov.on')) x.focus(); }, 30);
+}
+function posEnter(code) {
+  code = String(code || '').trim(); if (!code) return; posF();
+  const qi = $('#pos_q');
+  if (bcFind(code)) { scanCode(code); if (qi) qi.value = ''; POS.q = ''; posDrawGrid(); return; }
+  const m = S.items.filter(i => (i.name + ' ' + (i.barcode || '')).toLowerCase().includes(code.toLowerCase()));
+  if (m.length === 1) { addLine(m[0]); const s = $('#vf_scanMsg'); if (s) s.textContent = `${m[0].name} ✓`; if (qi) qi.value = ''; POS.q = ''; posDrawGrid(); return; }
+  if (!m.length) { const s = $('#vf_scanMsg'); const msg = `${PT('noItems', 'No items found')}: "${code}"`; if (s) s.textContent = msg; toast(msg); }
+}
+function posDrawGrid() {
+  const g = $('#posGrid'); if (!g) return;
+  const C = compute(), fav = new Set(posCfg().fav), list = posItems();
+  g.innerHTML = list.length ? list.map(i => `<div class="posT" role="button" tabindex="0" data-it="${esc(i.id)}"><b data-noi18n>${esc(i.name)}</b><span class="pr">${inr(i.saleRate)}</span><small>${fav.has(i.id) ? '★ ' : ''}${i.type === 'service' ? '' : qf(C.stock.get(i.id) || 0) + ' ' + esc(i.unit || '')}</small></div>`).join('') : `<div class="empty" style="grid-column:1/-1">${PT('noItems', 'No items found')}</div>`;
+  $$('.posT', g).forEach(el => { const go1 = () => { const it = item(el.dataset.it); if (it) { posF(); addLine(it); } }; el.onclick = go1; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go1(); } }; });
+}
+function posLineHTML(l, i) {
+  const canR = posCanRate(), sub = [l.batch !== undefined && isBatch(item(l.itemId)) ? 'Batch ' + batchLbl(l.batch) : '', gdMulti() && !l.svc ? gdName(l.godown || 'main') : '', showTax(POS.v) ? 'GST ' + num(l.gst) + '%' : ''].filter(Boolean).join(' · ');
+  return `<div class="posLn" data-i="${i}"><div class="pn"><b data-noi18n>${esc(l.name)}</b>${sub ? `<div class="mu" style="font-size:11.5px">${esc(sub)}</div>` : ''}</div><button class="posX" data-prm="1" aria-label="Remove">×</button>
+  <div class="posQ"><button type="button" data-pq="-1" aria-label="Less">−</button><input data-pk="qty" inputmode="decimal" value="${qf(l.qty)}" aria-label="${esc(PT('qty', 'Qty'))}"><button type="button" data-pq="1" aria-label="More">+</button></div>
+  <div class="posRt posRate"><span class="lb">${PT('rate', 'Rate')}</span>${canR ? `<input data-pk="rate" inputmode="decimal" value="${num(l.rate)}">` : `<b class="prate">${nfa(l.rate)}</b>`}</div>
+  <div class="posRt posLd"><span class="lb">${PT('disc', 'Disc %')}</span><input data-pk="ld" inputmode="decimal" value="${num(l.ld) || ''}" placeholder="0"></div>
+  <b class="pa">${inr(l.amount)}</b></div>`;
+}
+function posTotHTML() {
+  const v = POS.v, st = showTax(v);
+  return `<div class="f" style="margin-bottom:8px"><label>${PT('billDisc', 'Bill discount')}</label><div style="display:flex;gap:6px"><div class="seg" id="pos_bdk" style="flex:0 0 auto"><button type="button" data-v="amt" class="${POS.bd.k !== 'pct' ? 'on' : ''}" onclick="segPick(this)">₹</button><button type="button" data-v="pct" class="${POS.bd.k === 'pct' ? 'on' : ''}" onclick="segPick(this)">%</button></div><input id="pos_bd" inputmode="decimal" value="${num(POS.bd.x) || ''}" placeholder="0" style="flex:1"></div></div>
+  <div class="tots" id="posTots">${posTotsHTML(v, st)}</div>`;
+}
+function posTotsHTML(v, st) {
+  return `<div><span>${PT('subTotal', 'Sub Total')}</span><span id="posGross">${inr(v.gross)}</span></div>${v.discount ? `<div><span>${PT('discount', 'Discount')}</span><span id="posDisc">-${inr(v.discount)}</span></div>` : ''}
+  ${st ? `<div><span>${PT('taxable', 'Taxable')}</span><span id="posTaxable">${inr(v.taxable)}</span></div>${v.inter ? `<div><span>IGST</span><span id="posIgst">${inr(v.igst)}</span></div>` : `<div><span>CGST</span><span id="posCgst">${inr(v.cgst)}</span></div><div><span>SGST</span><span id="posSgst">${inr(v.sgst)}</span></div>`}${v.cess ? `<div><span>Cess</span><span>${inr(v.cess)}</span></div>` : ''}` : ''}
+  <div><span>${PT('roundOff', 'Round Off')}</span><span>${v.roundOff >= 0 ? '+' : ''}${NF.format(v.roundOff)}</span></div><div class="big"><span>${PT('total', 'Total')}</span><span id="posTotal" data-v="${v.total}">${inr(v.total)}</span></div>`;
+}
+function posCustHTML() {
+  const v = POS.v, p = v.partyId && party(v.partyId);
+  return `<div class="row" style="cursor:default;padding:0;border:0"><div class="av">${p ? esc(initials(p.name)) : '₹'}</div><div class="m"><div class="t" id="posCustName" data-noi18n>${p ? esc(p.name) : esc(PT('cashSale', 'Cash Sale'))}</div><div class="s">${p ? esc([p.phone, stateName(p.state)].filter(Boolean).join(' · ')) : ''}</div></div>
+  ${p ? `<button class="btn ghost sm" id="pos_walk">${PT('cashSale', 'Cash Sale')}</button>` : ''}<button class="btn sec sm" id="pos_party">${PT('pickParty', 'Pick customer')}</button></div>
+  ${p ? '' : `<input id="pos_phone" inputmode="tel" maxlength="13" placeholder="${esc(PT('phone', 'Phone (optional)'))}" value="${esc(v.walkPhone || '')}" style="margin-top:8px">`}`;
+}
+function posDrawCart() {
+  const v = POS.v; if (!$('#posCart')) return;
+  posApplyDisc(v, POS.bd);
+  const n = v.lines.length, qty = v.lines.reduce((s, l) => s + num(l.qty), 0), held = lsGet('erpPosHold', []).length;
+  $('#posCust').innerHTML = posCustHTML();
+  $('#posCart').innerHTML = `<h3 style="margin:0 0 4px">${PT('cart', 'Bill')} <span class="mu" style="font-weight:400;font-size:13px" id="posCnt">${n ? `${PT('items', 'Items')}: ${n} · ${PT('qty', 'Qty')}: ${qf(qty)}` : ''}</span></h3>${n ? v.lines.map(posLineHTML).join('') : `<div class="mu" style="padding:14px 0;text-align:center" id="posEmpty">${PT('empty', 'Tap an item or scan a barcode to start')}</div>`}`;
+  $('#posTot').innerHTML = posTotHTML();
+  $('#posAct').innerHTML = `<button class="btn ghost" id="pos_hold">⏸ ${PT('hold', 'Hold')}</button><button class="btn ghost" id="pos_recall">▶ ${PT('recall', 'Recall')}${held ? ` (${held})` : ''}</button><button class="btn ghost" id="pos_clear">✖ ${PT('clear', 'Clear')}</button><button class="btn ok posPay" id="pos_pay">${PT('pay', 'Pay (F9)')} · <span id="posPayAmt">${inr(v.total)}</span></button>`;
+  posLastHTML();
+  // bind
+  $$('#posCart .posLn').forEach(el => {
+    const i = +el.dataset.i, l = v.lines[i];
+    $$('[data-pq]', el).forEach(b => b.onclick = () => { const nq = r2(num(l.qty) + num(b.dataset.pq)); if (nq <= 0) v.lines.splice(i, 1); else l.qty = nq; posDrawCart(); });
+    $('[data-prm]', el).onclick = () => { v.lines.splice(i, 1); posDrawCart(); };
+    $$('input[data-pk]', el).forEach(inp => inp.oninput = () => {
+      const k = inp.dataset.pk; if (k === 'rate' && !posCanRate()) return;
+      l[k] = inp.value === '' ? 0 : num(inp.value); if (k === 'ld') l.ld = Math.min(100, Math.max(0, l.ld));
+      posRecalc(); $('.pa', el).textContent = inr(l.amount);
+    });
+    $$('input[data-pk]', el).forEach(inp => inp.onchange = () => { if (inp.dataset.pk === 'qty' && num(l.qty) <= 0) { v.lines.splice(i, 1); posDrawCart(); } });
+  });
+  const bd = $('#pos_bd'); bd.oninput = () => { POS.bd.x = bd.value === '' ? 0 : num(bd.value); posRecalc(); };
+  $('#pos_bdk').onseg = k => { POS.bd.k = k; posRecalc(); };
+  $('#pos_party').onclick = () => pickParty('cust', p => posSetParty(p));
+  const w = $('#pos_walk'); if (w) w.onclick = () => { v.partyId = null; v.walkName = 'Cash Sale'; delete v.pos; posDrawCart(); };
+  const ph = $('#pos_phone'); if (ph) ph.oninput = () => { v.walkPhone = ph.value.replace(/[^\d+]/g, ''); posSaveCart(); };
+  $('#pos_hold').onclick = posHold; $('#pos_recall').onclick = posRecall; $('#pos_clear').onclick = () => posClear(); $('#pos_pay').onclick = posPay;
+  posSaveCart(); posF();
+}
+function posRecalc() {
+  const v = POS.v; posApplyDisc(v, POS.bd);
+  const tt = $('#posTots'); if (tt) tt.innerHTML = posTotsHTML(v, showTax(v));
+  const pa = $('#posPayAmt'); if (pa) pa.textContent = inr(v.total);
+  const c = $('#posCnt'); if (c) c.textContent = v.lines.length ? `${PT('items', 'Items')}: ${v.lines.length} · ${PT('qty', 'Qty')}: ${qf(v.lines.reduce((s, l) => s + num(l.qty), 0))}` : '';
+  posSaveCart();
+}
+function posLastHTML() {
+  const el = $('#posLast'); if (!el) return; const v = POS.last && vch(POS.last);
+  if (!v) { el.innerHTML = ''; return; }
+  const ch = v.ctr && num(v.ctr.chg);
+  el.innerHTML = `<div class="okbox" id="posLastBox" style="margin-bottom:10px">✓ ${PT('lastBill', 'Last bill')} <a href="#/v/${v.id}"><b>${esc(v.no)}</b></a> · ${inr(v.total)}${ch ? ` · ${PT('change', 'Change due')} <b id="posLastChg">${inr(ch)}</b>` : ''}
+  <div class="btns" style="margin-top:6px"><button class="btn sec sm" id="pos_rp">🧾 ${PT('printAgain', 'Print receipt')}</button><button class="btn ghost sm" id="pos_wa">💬 ${PT('whatsapp', 'WhatsApp')}</button></div></div>`;
+  $('#pos_rp').onclick = () => printRcpt(v.id, posRcptSize()); $('#pos_wa').onclick = () => shareV(v.id);
+}
+const posRcptSize = () => printSize() === '58' ? '58' : '80';
+async function posSetParty(p) {
+  const v = POS.v; if (!p) return;
+  if (p.gstin) {
+    if (!(await ask(esc(tf('g1.b2bQ', '{0} has a GSTIN. B2B bills go through the normal Sales Invoice. Open it with this bill?', p.name)), { ok: PT('openInv', 'Open Sales Invoice'), cancel: t('msg.no', 'No') }))) return posDrawCart();
+    return posToInvoice(p);
+  }
+  v.partyId = p.id; v.walkName = ''; v.walkPhone = ''; delete v.pos; posDrawCart();
+}
+function posToInvoice(p) {
+  const v = clone(POS.v); posApplyDisc(v, POS.bd);
+  v.partyId = p.id; v.walkName = ''; delete v.walkPhone; delete v.ctr; delete v.pos; v.lines.forEach(l => { delete l.ld; });
+  v.date = today(); v.no = nextNo('sale', v.date);
+  POS.v = posNewV(); POS.bd = { k: 'amt', x: 0 }; posSaveCart();
+  F = { route: '#/new/sale', v, isNew: true, autoNo: true, open: {} };
+  go('new/sale');
+}
+function posHold() {
+  const v = POS.v; if (!v.lines.length) return toast(PT('emptyCart', 'Add at least one item'));
+  posApplyDisc(v, POS.bd);
+  const h = lsGet('erpPosHold', []); h.push({ id: uid(), at: Date.now(), v: clone(v), bd: clone(POS.bd) }); lsSet('erpPosHold', h);
+  POS.v = posNewV(); POS.bd = { k: 'amt', x: 0 }; posF(); posDrawCart(); toast(PT('held', 'Bill held'));
+}
+function posRecall() {
+  const h = lsGet('erpPosHold', []);
+  sheet(PT('heldBills', 'Held bills'), h.length ? `<div class="list" id="posHeld">${h.map(x => { const p = x.v.partyId && party(x.v.partyId); return `<div class="row" data-h="${esc(x.id)}"><div class="av">⏸</div><div class="m"><div class="t" data-noi18n>${esc(p ? p.name : PT('cashSale', 'Cash Sale'))}</div><div class="s">${new Date(x.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} · ${PT('items', 'Items')}: ${x.v.lines.length}</div></div><div class="rt a">${inr(x.v.total)}</div><button class="btn ghost sm" data-hdel="${esc(x.id)}" aria-label="Delete">🗑</button></div>`; }).join('')}</div>` : `<div class="empty">${PT('noHeld', 'No held bills')}</div>`);
+  $$('#posHeld [data-hdel]').forEach(b => b.onclick = e => { e.stopPropagation(); lsSet('erpPosHold', lsGet('erpPosHold', []).filter(x => x.id !== b.dataset.hdel)); closeOv(); posDrawCart(); posRecall(); });
+  $$('#posHeld .row').forEach(r => r.onclick = () => posRecallOne(r.dataset.h));
+}
+function posRecallOne(id) {
+  let h = lsGet('erpPosHold', []); const x = h.find(y => y.id === id); if (!x) return;
+  h = h.filter(y => y.id !== id);
+  if (POS.v.lines.length) { posApplyDisc(POS.v, POS.bd); h.push({ id: uid(), at: Date.now(), v: clone(POS.v), bd: clone(POS.bd) }); }
+  lsSet('erpPosHold', h);
+  POS.v = x.v; POS.v.date = today(); POS.bd = x.bd || { k: 'amt', x: 0 }; closeOv(); posF(); posDrawCart(); toast(PT('recalled', 'Bill recalled'));
+}
+async function posClear(noAsk) {
+  if (POS.v.lines.length && !noAsk && !(await ask(PT('clearQ', 'Clear this bill?'), { ok: PT('clear', 'Clear'), cancel: t('msg.no', 'No'), danger: true }))) return;
+  POS.v = posNewV(); POS.bd = { k: 'amt', x: 0 }; posF(); posDrawCart(); toast(PT('cleared', 'Bill cleared'));
+}
+let POSP = null;
+function posPay() {
+  const v = POS.v; v.lines = v.lines.filter(l => num(l.qty) > 0);
+  if (!v.lines.length) { posDrawCart(); return toast(PT('emptyCart', 'Add at least one item')); }
+  posApplyDisc(v, POS.bd);
+  POSP = { mode: POSP && POSP.keep ? POSP.mode : 'Cash' };
+  const T = v.total;
+  sheet(PT('paySheet', 'Payment'), `<div class="posDue">${PT('total', 'Total')} <b id="ppTotal" data-v="${T}">${inr(T)}</b></div>
+    <div class="seg" id="pp_mode" style="margin-bottom:10px">${POS_MODES.map(([m, k]) => `<button type="button" data-v="${m}" class="${m === POSP.mode ? 'on' : ''}" onclick="segPick(this)">${t(k, m)}</button>`).join('')}</div><div id="pp_body"></div><div id="pp_err" class="rd" style="font-size:13px;min-height:16px"></div>`,
+    `<button class="btn ok full" id="pp_save">✓ ${PT('saveBill', 'Save bill')}</button>`);
+  $('#pp_mode').onseg = m => { POSP.mode = m; posPayBody(); };
+  $('#pp_save').onclick = posFinish;
+  posPayBody();
+}
+function posPayBody() {
+  const v = POS.v, T = v.total, b = $('#pp_body'), p = v.partyId && party(v.partyId), upi = String(co().upiId || '').trim(); if (!b) return;
+  const m = POSP.mode; $('#pp_err').textContent = '';
+  if (m === 'Cash') {
+    const sug = [...new Set([T, Math.ceil(T / 100) * 100, Math.ceil(T / 500) * 500, Math.ceil(T / 2000) * 2000])].filter(x => x >= T).slice(0, 4);
+    b.innerHTML = `<div class="f"><label>${PT('tendered', 'Amount tendered')}</label><input id="pp_tend" inputmode="decimal" value="${T}"></div><div class="chips" id="pp_sug">${sug.map((x, i) => `<button type="button" class="chip" data-amt="${x}">${i === 0 ? PT('exact', 'Exact') : inr(x)}</button>`).join('')}</div>
+    <div class="kv"><span>${PT('change', 'Change due')}</span><b id="pp_chg" class="gr">${inr(0)}</b></div>`;
+    const ti = $('#pp_tend'), upd = () => { const c = r2(num(ti.value) - T); $('#pp_chg').textContent = inr(Math.max(0, c)); $('#pp_chg').className = c < 0 ? 'rd' : 'gr'; };
+    ti.oninput = upd; ti.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); posFinish(); } };
+    $$('#pp_sug .chip').forEach(c => c.onclick = () => { ti.value = c.dataset.amt; upd(); });
+    upd(); setTimeout(() => { ti.focus(); ti.select(); }, 30);
+  } else if (m === 'UPI') {
+    b.innerHTML = upi ? `<div class="card" id="pp_upi" style="text-align:center">${PT('upiTo', 'Ask the customer to pay by UPI to')}<div style="font-size:18px;font-weight:700;margin-top:6px;user-select:all" data-noi18n>${esc(upi)}</div><div class="mu" style="margin-top:4px">${inr(T)}</div></div>` : `<div class="mu" id="pp_upi">${PT('upiNone', 'No UPI ID set — add it in Settings → Printing')}</div>`;
+  } else if (m === 'Card') {
+    b.innerHTML = `<div class="f"><label>${PT('cardRef', 'Card ref / last 4 digits (optional)')}</label><input id="pp_ref" maxlength="20" autocomplete="off"></div>`;
+  } else if (m === 'Split') {
+    b.innerHTML = `${[['c', 'Cash', 'g1.cash'], ['u', 'UPI', 'g1.upi'], ['k', 'Card', 'g1.card']].map(([id, en, k]) => `<div class="f"><label>${t(k, en)}</label><input id="pp_s${id}" inputmode="decimal" placeholder="0"></div>`).join('')}
+    <div class="kv"><span>${PT('splitLeft', 'Left to pay')}</span><b id="pp_left">${inr(T)}</b></div>${p ? `<div class="mu" style="font-size:12px">${PT('creditBal', 'Balance on credit')}: <span data-noi18n>${esc(p.name)}</span></div>` : ''}`;
+    const upd = () => { const s = ['c', 'u', 'k'].reduce((a, k) => a + num($('#pp_s' + k).value), 0); $('#pp_left').textContent = inr(r2(T - s)); };
+    $$('#pp_body input').forEach(i => i.oninput = upd);
+  } else {
+    b.innerHTML = p ? `<div class="card" id="pp_cr">${PT('creditTo', "Bill amount goes to the customer's balance")}<div style="font-weight:700;margin-top:4px" data-noi18n>${esc(p.name)}</div></div>` : `<div class="warnbox" id="pp_cr">${PT('creditNeed', 'Credit sale needs a customer — pick a party')}</div><button class="btn sec full" id="pp_pick">${PT('pickParty', 'Pick customer')}</button>`;
+    const pk = $('#pp_pick'); if (pk) pk.onclick = () => { POSP.keep = 1; pickParty('cust', async q => { await posSetParty(q); if (POS.v.partyId) { posPay(); POSP.mode = 'Credit'; $$('#pp_mode button').forEach(x => x.classList.toggle('on', x.dataset.v === 'Credit')); posPayBody(); } }); };
+  }
+}
+async function posFinish() {
+  const v = POS.v, T = v.total, m = POSP.mode, err = s => { const e = $('#pp_err'); if (e) e.textContent = s; toast(s); };
+  const ctr = { pays: [], bd: { k: POS.bd.k, x: num(POS.bd.x) } };
+  if (m === 'Cash') { const tend = r2(num($('#pp_tend').value)); if (tend + 1e-9 < T) return err(PT('lessTend', 'Amount tendered is less than the bill total')); ctr.pays = [{ m: 'Cash', a: T }]; ctr.tend = tend; ctr.chg = r2(tend - T); }
+  else if (m === 'UPI' || m === 'Card') { ctr.pays = [{ m, a: T }]; const rf = $('#pp_ref'); if (rf && rf.value.trim()) ctr.ref = rf.value.trim().slice(0, 20); }
+  else if (m === 'Split') {
+    const a = { Cash: r2(num($('#pp_sc').value)), UPI: r2(num($('#pp_su').value)), Card: r2(num($('#pp_sk').value)) };
+    if (Object.values(a).some(x => x < 0)) return err(PT('splitNone', 'Enter the split amounts'));
+    const s = r2(a.Cash + a.UPI + a.Card);
+    if (s <= 0) return err(PT('splitNone', 'Enter the split amounts'));
+    if (s > T + 1e-9) return err(PT('splitMore', 'Split amounts are more than the bill total'));
+    if (s + 1e-9 < T && !v.partyId) return err(PT('splitShort', 'Split amounts must add up to the bill total (or pick a customer for the balance on credit)'));
+    ctr.pays = Object.entries(a).filter(([, x]) => x > 0).map(([k, x]) => ({ m: k, a: x }));
+    if (s + 1e-9 < T) ctr.pays.push({ m: 'Credit', a: r2(T - s) });
+  } else { if (!v.partyId) return err(PT('creditNeed', 'Credit sale needs a customer — pick a party')); ctr.pays = [{ m: 'Credit', a: T }]; }
+  const cashA = r2(ctr.pays.filter(x => x.m === 'Cash').reduce((s, x) => s + x.a, 0)), bankA = r2(ctr.pays.filter(x => x.m === 'UPI' || x.m === 'Card').reduce((s, x) => s + x.a, 0));
+  if (cashA > 0 && bankA > 0) ctr.cv = uid();
+  const sv = clone(v); sv.lines.forEach(l => { delete l.ld; }); sv.date = today(); sv.no = nextNo('sale', sv.date);
+  sv.paid = r2(cashA + bankA); sv.mode = cashA > 0 || !bankA ? 'Cash' : 'Bank'; sv.ctr = ctr;
+  if (sv.partyId) { delete sv.walkName; delete sv.walkPhone; } else if (!sv.walkPhone) delete sv.walkPhone;
+  OVCB = null; closeOv();
+  F = { route: '#/pos', v: sv, isNew: true, pos: true, open: {}, gd: POS.gd };
+  let saved = null;
+  try { saved = await saveVoucher(); } catch (e) { console.warn(e); }
+  if (!saved) { posF(); return; }
+  if (ctr.cv) {
+    const cv = { id: ctr.cv, type: 'contra', date: saved.date, no: nextNo('contra', saved.date), entries: [{ a: 'bank', dr: bankA, cr: 0 }, { a: 'cash', dr: 0, cr: bankA }], amount: bankA, narration: `POS bill ${saved.no}: UPI / Card part received in bank`, ctrOf: saved.id, auto: 'pos' };
+    try { await saveRec('vouchers', cv); await bumpNo('contra', cv.no); } catch (e) { console.warn(e); }
+  }
+  POS.last = saved.id; POS.v = posNewV(); POS.bd = { k: 'amt', x: 0 }; POSP = null; posSaveCart();
+  const cfg = posCfg();
+  if (location.hash.startsWith('#/pos')) { posF(); posDrawCart(); posDrawGrid(); }
+  if (cfg.print) printRcpt(saved.id, posRcptSize());
+  const ph = saved.partyId ? (party(saved.partyId) || {}).phone : saved.walkPhone;
+  if (cfg.wa && ph) setTimeout(() => shareV(saved.id), cfg.print ? 400 : 0);
+  return saved;
+}
+function posSettings() {
+  if (!can('masters')) return denyToast();
+  const c = posCfg(), fav = new Set(c.fav), list = S.items.filter(i => i.type !== 'raw').sort((a, b) => a.name.localeCompare(b.name));
+  sheet(PT('settings', 'POS settings'), `<label class="ck"><input type="checkbox" id="ps_br" ${c.billRate ? 'checked' : ''}> <span>${PT('billRate', 'Billing Staff can change the rate')}</span></label>
+    <label class="ck"><input type="checkbox" id="ps_pr" ${c.print ? 'checked' : ''}> <span>${PT('autoPrint', 'Print receipt after saving')}</span></label>
+    <label class="ck"><input type="checkbox" id="ps_wa" ${c.wa ? 'checked' : ''}> <span>${PT('autoWa', 'Open WhatsApp after saving (when a phone number is given)')}</span></label>
+    <div class="sect">${PT('favPick', 'Favourite items (shown first)')}</div><div id="ps_fav">${list.map(i => `<label class="ck"><input type="checkbox" data-fav="${esc(i.id)}" ${fav.has(i.id) ? 'checked' : ''}> <span data-noi18n>${esc(i.name)}</span></label>`).join('') || `<div class="mu">${PT('noItems', 'No items found')}</div>`}</div>`, `<button class="btn full" id="ps_posSave">${PT('save', 'Save')}</button>`);
+  $('#ps_posSave').onclick = async () => {
+    const keep = c.fav.filter(id => fav.has(id) && $$('#ps_fav [data-fav]').some(x => x.dataset.fav === id && x.checked));
+    const add = $$('#ps_fav [data-fav]').filter(x => x.checked && !keep.includes(x.dataset.fav)).map(x => x.dataset.fav);
+    S.settings.pos = { fav: [...keep, ...add], billRate: $('#ps_br').checked, print: $('#ps_pr').checked, wa: $('#ps_wa').checked };
+    await saveSettings(); closeOv(); toast(PT('saved', 'POS settings saved') + ' ✓'); if (location.hash.startsWith('#/pos')) vPosScreen();
+  };
+}
+/* ---------- Counter summary (X / Z) ---------- */
+function posDayRec(d) { return (lsGet('erpPosDay', {}) || {})[d] || {}; }
+function posDaySet(d, o) { const all = lsGet('erpPosDay', {}) || {}; all[d] = { ...(all[d] || {}), ...o }; lsSet('erpPosDay', all); }
+function posDayData(d) {
+  const bills = [...S.vouchers, ...S.pend].filter(v => v.type === 'sale' && v.ctr && v.date === d && v.appr !== 'rejected').sort((a, b) => String(a.no).localeCompare(String(b.no), undefined, { numeric: true }));
+  const by = { Cash: { n: 0, a: 0 }, UPI: { n: 0, a: 0 }, Card: { n: 0, a: 0 }, Credit: { n: 0, a: 0 } };
+  let tot = 0, tend = 0, chg = 0;
+  bills.forEach(v => { tot += num(v.total); const pays = (v.ctr.pays || []); pays.forEach(p => { const o = by[p.m]; if (o) { o.n++; o.a = r2(o.a + num(p.a)); } });
+    const cashP = pays.filter(p => p.m === 'Cash').reduce((s, p) => s + num(p.a), 0); tend += v.ctr.tend != null ? num(v.ctr.tend) : cashP; chg += num(v.ctr.chg); });
+  const rec = posDayRec(d), open = r2(num(rec.open));
+  const D = { d, bills, n: bills.length, tot: r2(tot), by, tend: r2(tend), chg: r2(chg), open, rec };
+  D.expected = r2(open + D.tend - D.chg);
+  return D;
+}
+let POSD = null;
+function vPosDay() {
+  hdr(PT('summary', 'Counter summary'), { back: true });
+  const d = POSD && /^\d{4}-\d\d-\d\d$/.test(POSD) ? POSD : today(), D = posDayData(d), rec = D.rec, closed = !!rec.z;
+  const cnt = rec.counted != null ? num(rec.counted) : null, diff = cnt == null ? null : r2(cnt - D.expected);
+  $('#main').innerHTML = `<div class="card"><div class="f"><label>${PT('date', 'Date')}</label><input type="date" id="pd_date" value="${d}" max="${today()}"></div></div>
+  <div class="grid2"><div class="stat"><div class="l">${PT('bills', 'Bills')}</div><div class="v" id="pdN">${D.n}</div></div><div class="stat g"><div class="l">${PT('sales', 'Total sales')}</div><div class="v" id="pdTot" data-v="${D.tot}">${inr(D.tot)}</div></div></div>
+  <div class="sect">${PT('byMode', 'By payment mode')}</div><div class="card"><table class="t" id="pdModes" style="width:100%"><thead><tr><th style="text-align:left">${PT('mode', 'Mode')}</th><th class="n">${PT('count', 'Count')}</th><th class="n">${PT('amount', 'Amount')}</th></tr></thead><tbody>${POS_MODES.filter(x => x[0] !== 'Split').map(([m, k]) => `<tr data-m="${m}"><td>${t(k, m)}</td><td class="n">${D.by[m].n}</td><td class="n" data-v="${D.by[m].a}">${inr(D.by[m].a)}</td></tr>`).join('')}</tbody></table></div>
+  <div class="sect">${PT('drawer', 'Cash in drawer')}</div><div class="card" id="pdCash">
+    <div class="f"><label>${PT('opening', 'Opening cash')}</label><input id="pd_open" inputmode="decimal" value="${D.open || ''}" placeholder="0" ${closed ? 'disabled' : ''}></div>
+    <div class="kv"><span>${PT('cashIn', 'Cash received')}</span><b id="pdIn">${inr(D.tend)}</b></div>
+    <div class="kv"><span>${PT('chgGiven', 'Change given')}</span><b id="pdChg">−${inr(D.chg)}</b></div>
+    <div class="kv"><span>${PT('expected', 'Expected cash in drawer')}</span><b id="pdExp" data-v="${D.expected}">${inr(D.expected)}</b></div>
+    <div class="f" style="margin-top:8px"><label>${PT('counted', 'Counted cash')}</label><input id="pd_cnt" inputmode="decimal" value="${cnt == null ? '' : cnt}" ${closed ? 'disabled' : ''}></div>
+    <div class="kv"><span>${PT('diff', 'Difference')}</span><b id="pdDiff" class="${diff ? (diff < 0 ? 'rd' : 'gr') : ''}">${diff == null ? '—' : (diff > 0 ? '+' : '') + inr(diff)}</b></div>
+    <div class="f"><label>${PT('note', 'Note (needed when cash does not match)')}</label><input id="pd_note" value="${esc(rec.note || '')}" maxlength="200" ${closed ? 'disabled' : ''}></div>
+    ${closed ? `<div class="okbox" id="pdClosed">${PT('closedAt', 'Closed')}: ${new Date(rec.z).toLocaleString('en-IN')} · <span data-noi18n>${esc(rec.by || '')}</span></div>` : ''}</div>
+  ${D.n ? '' : `<div class="mu" style="margin:0 4px 10px" id="pdNone">${PT('noBills', 'No POS bills on this day')}</div>`}
+  <div class="btns"><button class="btn sec" id="pd_x">🖨 ${PT('printX', 'Print X (no close)')}</button>${closed ? `<button class="btn ghost" id="pd_zr">🖨 ${PT('reprint', 'Reprint Z')}</button>` : `<button class="btn" id="pd_z">✔ ${PT('closeZ', 'Close counter (Z)')}</button>`}</div>`;
+  $('#pd_date').onchange = e => { POSD = e.target.value; vPosDay(); };
+  const live = () => { const D2 = posDayData(d), o = num($('#pd_open').value); D2.expected = r2(o + D2.tend - D2.chg); $('#pdExp').textContent = inr(D2.expected); $('#pdExp').dataset.v = D2.expected; const cv = $('#pd_cnt').value; const df = cv === '' ? null : r2(num(cv) - D2.expected); $('#pdDiff').textContent = df == null ? '—' : (df > 0 ? '+' : '') + inr(df); $('#pdDiff').className = df ? (df < 0 ? 'rd' : 'gr') : ''; };
+  if (!closed) {
+    $('#pd_open').oninput = live; $('#pd_cnt').oninput = live;
+    $('#pd_open').onchange = () => posDaySet(d, { open: r2(num($('#pd_open').value)) });
+    $('#pd_cnt').onchange = () => posDaySet(d, { counted: $('#pd_cnt').value === '' ? null : r2(num($('#pd_cnt').value)) });
+    $('#pd_note').onchange = () => posDaySet(d, { note: $('#pd_note').value.trim() });
+    $('#pd_z').onclick = () => posZ(d);
+  } else $('#pd_zr').onclick = () => posDayPrint(d, 'Z');
+  $('#pd_x').onclick = () => { if (!closed) posDaySet(d, { open: r2(num($('#pd_open').value)), counted: $('#pd_cnt').value === '' ? null : r2(num($('#pd_cnt').value)), note: $('#pd_note').value.trim() }); posDayPrint(d, 'X'); };
+}
+async function posZ(d) {
+  const open = r2(num($('#pd_open').value)), cv = $('#pd_cnt').value, note = $('#pd_note').value.trim();
+  posDaySet(d, { open, counted: cv === '' ? null : r2(num(cv)), note });
+  const D = posDayData(d), counted = cv === '' ? D.expected : r2(num(cv)), diff = r2(counted - D.expected);
+  if (Math.abs(diff) > 0.004 && !note) { toast(PT('needNote', 'Enter a note for the cash difference')); const n = $('#pd_note'); if (n) n.focus(); return; }
+  if (!(await ask(esc(tf('g1.zQ', 'Close the counter for {0}? Figures go to the audit trail.', fd(d))), { ok: PT('closeZ', 'Close counter (Z)'), cancel: t('msg.no', 'No') }))) return;
+  const ch = `Bills ${D.n}; Sales ${inr(D.tot)}; Cash ${inr(D.by.Cash.a)}; UPI ${inr(D.by.UPI.a)}; Card ${inr(D.by.Card.a)}; Credit ${inr(D.by.Credit.a)}; Opening cash ${inr(D.open)}; Cash received ${inr(D.tend)}; Change given ${inr(D.chg)}; Expected in drawer ${inr(D.expected)}; Counted ${inr(counted)}` + (Math.abs(diff) > 0.004 ? `; Mismatch ${diff > 0 ? '+' : ''}${inr(diff)} — ${note}` : '; No mismatch');
+  await audLog(Math.abs(diff) > 0.004 ? 'Counter close — cash mismatch' : 'Counter close', 'pos', null, ch, 'Counter', `Counter ${fd(d)}`);
+  posDaySet(d, { counted, z: Date.now(), by: audWho(), exp: D.expected, diff });
+  toast(PT('zDone', 'Counter closed ✓')); vPosDay(); posDayPrint(d, 'Z');
+}
+function posDayHTML(d, kind) {
+  const D = posDayData(d), c = co(), rec = D.rec, size = posRcptSize(), wmm = size === '58' ? 48 : 72;
+  const row = (a, b, cls = '') => `<div class="rr${cls ? ' ' + cls : ''}"><span>${a}</span><span>${b}</span></div>`;
+  const cnt = rec.counted != null ? num(rec.counted) : null, diff = cnt == null ? null : r2(cnt - D.expected);
+  const hmm = Math.round(110 + D.n * 4);
+  return `<style>@media print{@page{size:${size}mm ${hmm}mm;margin:0}}</style><div class="rcpt w${size}" id="pdSlip" data-kind="${kind}" style="width:${wmm}mm">
+  <div class="rc">${esc(c.name)}</div><div class="rt">Counter summary (${kind})</div>${row('Date', fd(d))}${row('Printed', new Date().toLocaleString('en-IN'))}<div class="rd"></div>
+  ${row('Bills', D.n)}${D.n ? row('Bill nos', esc(D.bills[0].no) + ' – ' + esc(D.bills[D.n - 1].no)) : ''}${row('Total sales', nfa(D.tot), 'rtot')}<div class="rd"></div>
+  ${['Cash', 'UPI', 'Card', 'Credit'].map(m => row(`${m} (${D.by[m].n})`, nfa(D.by[m].a))).join('')}<div class="rd"></div>
+  ${row('Opening cash', nfa(D.open))}${row('Cash received', nfa(D.tend))}${row('Change given', '−' + nfa(D.chg))}${row('Expected in drawer', nfa(D.expected), 'rtot')}
+  ${cnt != null ? row('Counted cash', nfa(cnt)) + row('Difference', (diff > 0 ? '+' : '') + nfa(diff)) : ''}${rec.note ? `<div>Note: ${esc(rec.note)}</div>` : ''}
+  ${kind === 'Z' && rec.z ? `<div class="rd"></div><div>Closed ${esc(new Date(rec.z).toLocaleString('en-IN'))} by ${esc(rec.by || '')}</div>` : ''}<div class="rd"></div><div class="rs">${kind === 'X' ? 'X report — counter not closed' : 'Z report — counter closed'}</div></div>`;
+}
+function posDayPrint(d, kind) {
+  $('#print').innerHTML = posDayHTML(d, kind);
+  const old = document.title; document.title = `Counter_${kind}_${d}`;
+  setTimeout(() => { window.print(); document.title = old; }, 60);
+}
+document.addEventListener('keydown', e => {
+  if (!/^#\/pos(\?|$)/.test(location.hash || '')) return;
+  const ovOn = $('#ov') && $('#ov').classList.contains('on');
+  if (e.key === 'F2') { e.preventDefault(); if (ovOn) return; const q = $('#pos_q'); if (q) { q.focus(); q.select(); } }
+  else if (e.key === 'F9') { e.preventDefault(); if (!ovOn) posPay(); }
+  else if (e.key === 'Escape') { if (ovOn) { e.preventDefault(); closeOv(); return; } const q = $('#pos_q'); if (q && q.value && document.activeElement === q) { q.value = ''; POS.q = ''; posDrawGrid(); return; } e.preventDefault(); posClear(); }
+});
 
 /* ================= Parties ================= */
 let PARTYF = 'all';
@@ -2784,7 +3176,7 @@ async function prFile(kind) {
 /* ================= More ================= */
 function vMore() {
   hdr('More', { right: searchBtn() });
-  const m = [['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ['labels', '🏷', 'Barcode Labels'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ...(canPay() ? [['payroll', '👷', 'Payroll']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ...(can('reports') ? [['budget', '📊', 'Budgets'], ['cheques', '🧾', 'Cheque Register'], ['loans', '🏦', 'Loans / EMI']] : []), ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
+  const m = [['pos', '🧾', PT('short', 'POS / Counter')], ['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ['labels', '🏷', 'Barcode Labels'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ...(canPay() ? [['payroll', '👷', 'Payroll']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ...(can('reports') ? [['budget', '📊', 'Budgets'], ['cheques', '🧾', 'Cheque Register'], ['loans', '🏦', 'Loans / EMI']] : []), ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
   $('#main').innerHTML = `<div class="mgrid">${m.map(([h, i, l]) => `<button onclick="go('${h}')"><span class="i">${i}</span>${l}</button>`).join('')}</div>
   <div class="card"><h3>New Entry</h3><div class="btns"><button class="btn" onclick="go('new/sale')">+ Sales Invoice</button><button class="btn sec" onclick="go('new/purchase')">+ Purchase Bill</button><button class="btn ghost" onclick="go('new/quote')">+ Quotation</button></div></div>
   <div class="card"><div class="kv"><span>Business</span><b>${esc(co().name)}</b></div><div class="kv"><span>Tax mode</span><span id="moreTax">${TAXMODES.find(x => x[0] === taxMode())[1]}</span></div>${isGstCo() ? `<div class="kv"><span>GSTIN</span><span>${esc(co().gstin || '—')}</span></div>` : ''}<div class="kv"><span>Data</span><span>${S.items.length} items · ${S.parties.length} parties · ${S.vouchers.length} entries</span></div></div>`;
@@ -3002,8 +3394,9 @@ function addLine(it) {
     if (bs < 0) nl.batch = fefoPick(vfAvail(nl), vfUsed(nl, -1), vfPDate());
     v.lines.push(nl);
   }
-  drawVForm();
+  vfDraw();
 }
+function vfDraw() { return F && F.pos ? posDrawCart() : drawVForm(); }
 function updTotals() {
   const v = F.v; calcVoucher(v); const el = $('#vf_tots'); if (!el) return;
   const st = showTax(v);
@@ -3066,10 +3459,10 @@ async function saveVoucher() {
   if (!v.partyId && !WALK_T.includes(v.type)) return toast('Select a party');
   if ((v.type === 'cn' || v.type === 'dn') && !v.refId && !(v.ref || '').trim()) return toast('Select the original invoice');
   v.lines = v.lines.filter(l => num(l.qty) > 0);
-  if (!v.lines.length) { drawVForm(); return toast('Add at least one item (qty > 0)'); }
+  if (!v.lines.length) { vfDraw(); return toast('Add at least one item (qty > 0)'); }
   if (gdMulti() && stkDir(v.type)) v.lines.forEach(l => { if (!l.svc && !l.godown) l.godown = 'main'; });
   for (const l of v.lines) { const k = bLineKind(l); if (!k) continue; const it = item(l.itemId);
-    if (k === 'in') { l.batch = String(l.batch || '').trim(); if (!l.batch) { drawVForm(); return toast(`Enter the batch no for ${it.name}`); } if (l.mfg && l.exp && l.exp < l.mfg) return toast(`${it.name}: expiry date is before the manufacturing date`); if (!l.mfg) delete l.mfg; if (!l.exp) delete l.exp; }
+    if (k === 'in') { l.batch = String(l.batch || '').trim(); if (!l.batch) { vfDraw(); return toast(`Enter the batch no for ${it.name}`); } if (l.mfg && l.exp && l.exp < l.mfg) return toast(`${it.name}: expiry date is before the manufacturing date`); if (!l.mfg) delete l.mfg; if (!l.exp) delete l.exp; }
     else { if (l.batch === undefined) l.batch = fefoPick(vfAvail(l), vfUsed(l, v.lines.indexOf(l)), vfPDate()); delete l.mfg; delete l.exp; } }
   const sg = v.ship && v.ship.gstin; if (sg && gstinErr(sg)) return toast('Ship-to ' + gstinErr(sg));
   if (v.ship && v.ship.pin && !/^\d{6}$/.test(v.ship.pin)) return toast('Ship-to PIN code must be 6 digits');
@@ -3095,7 +3488,9 @@ async function saveVoucher() {
   await saveRec('vouchers', v); await bumpNo(v.type, v.no, v.date, v.type === 'sale' && v.nonGst);
   if (expOv) await audLog('Expired batch override', 'vouchers', v, `Owner confirmed sale of expired stock: ${expOv}`);
   if (v.fromQuote) { const qv = vch(v.fromQuote); if (qv && qv.converted !== v.id) { qv.converted = v.id; qv.convertedNo = v.no; await saveRec('vouchers', qv); } }
-  toast(v.appr === 'pending' ? `${t.hi} ${v.no} saved — waiting for approval` : `${t.hi} ${v.no} saved ✓`); F = null; replaceTo('v/' + v.id); cmpCashNotice(v);
+  toast(v.appr === 'pending' ? `${t.hi} ${v.no} saved — waiting for approval` : `${t.hi} ${v.no} saved ✓`);
+  if (F && F.pos) { F = null; cmpCashNotice(v); return v; } // POS: the counter screen prints and starts a fresh bill
+  F = null; replaceTo('v/' + v.id); cmpCashNotice(v);
 }
 
 
@@ -3421,7 +3816,7 @@ function shareV(id) {
   } else {
     txt = v.type === 'payin' ? tf('wa.payin', 'Dear {0},\n\nWe have received your payment of {1} ({2}) on {3}. Receipt No: {4}.\n\nThank you!\n{5}', p ? p.name : t('wa.customer', 'Customer'), inr(v.amount), trText(v.mode), fdL(v.date), v.no, c.name) : tf('wa.payout', 'Dear {0},\n\nA payment of {1} ({2}) has been sent on {3}. Ref: {4}.\n\n{5}', p ? p.name : t('wa.supplier', 'Supplier'), inr(v.amount), trText(v.mode), fdL(v.date), v.no + (v.ref ? ' / ' + v.ref : ''), c.name);
   }
-  openWA(p ? p.phone : '', txt);
+  openWA(p ? p.phone : (v.walkPhone || ''), txt);
 }
 async function delV(id) {
   const v = vch(id); if (!v) return; { const le = lockErr(v); if (le) return toast(le); }
@@ -3429,6 +3824,7 @@ async function delV(id) {
   if (isDc(v.type) && dcInfo(v).bills.length) return toast(`${v.no} has invoices made from it — cancel the challan instead`);
   if (!(await ask(`Delete ${VT[v.type].hi} ${esc(v.no)}? Stock and party balances will be updated.`, { ok: 'Delete', danger: true }))) return;
   await delRec('vouchers', id);
+  if (v.ctr && v.ctr.cv && vch(v.ctr.cv)) { try { await delRec('vouchers', v.ctr.cv); } catch (e) { console.warn(e); } }
   if (v.fromQuote) { const qv = vch(v.fromQuote); if (qv) { delete qv.converted; delete qv.convertedNo; await saveRec('vouchers', qv); } }
   toast('Deleted'); replaceTo(v.type === 'exp' ? 'exp' : v.type === 'prod' ? 'prod' : v.type === 'stx' ? 'stx' : isOrd(v.type) || isDc(v.type) ? 'orders?t=' + v.type : 'bill');
 }
@@ -7216,6 +7612,7 @@ function routeAllowed(a, b) {
     case 'budget': case 'cheques': case 'loans': return can('reports');
     case 'loan': return b === 'new' ? can('masters') : can('reports');
     case 'payroll': case 'emp': case 'payslip': return canPay();
+    case 'pos': return canV('sale');
     case 'queries': return can('query');
     default: return true;
   }
@@ -7223,7 +7620,7 @@ function routeAllowed(a, b) {
 function canSave(store, rec) {
   if (!clOn()) return true;
   if (!can('write')) return false;
-  if (store === 'vouchers') return canV(rec.type);
+  if (store === 'vouchers') return canV(rec.type) || (rec.type === 'contra' && rec.auto === 'pos' && !!rec.ctrOf && canV('sale'));
   return can('masters');
 }
 function denyToast() { toast('Not allowed for your role (' + ROLES[ROLE()] + ')'); }
