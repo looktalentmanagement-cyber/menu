@@ -387,11 +387,11 @@ async function audLog(act, store, rec, ch, rt, ref) {
 // settings diff grouped: ledgers / opening balances / period lock / other settings
 async function audSettings() {
   const prev = AUD.snap || {}, cur = S.settings; AUD.snap = clone(cur);
-  const grp = k => /^boms/.test(k) ? 'BOM' : /^budgets/.test(k) ? 'Budget' : /^loans/.test(k) ? 'Loan' : /^(ledgers|expCats)/.test(k) ? 'Ledger' : /^(accOpen|company\.openCash)/.test(k) ? 'Opening balance' : /^(lockDate|gstFiled)/.test(k) ? 'Period lock' : 'Settings';
+  const grp = k => /^boms/.test(k) ? 'BOM' : /^(recur|recDrafts)\b/.test(k) ? 'Recurring' : /^budgets/.test(k) ? 'Budget' : /^loans/.test(k) ? 'Loan' : /^(ledgers|expCats)/.test(k) ? 'Ledger' : /^(accOpen|company\.openCash)/.test(k) ? 'Opening balance' : /^(lockDate|gstFiled)/.test(k) ? 'Period lock' : 'Settings';
   const A = audFlat(prev, '', {}), B = audFlat(cur, '', {}), G = {};
   for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) { const g = grp(k); (G[g] = G[g] || [{}, {}]); const ub = o => (o && typeof o === 'object' && !Array.isArray(o) && 'big' in o) ? (o.big || '') : o; if (k in A) setPath(G[g][0], k, ub(A[k])); if (k in B) setPath(G[g][1], k, ub(B[k])); }
   for (const [g, [x, y]] of Object.entries(G)) {
-    if (g === 'BOM') continue; // BOM changes are logged by the BOM screen itself
+    if (g === 'BOM' || g === 'Recurring') continue; // BOM / recurring-bill changes are logged by their own screens
     const d = audDiff(x, y); if (!d) continue;
     let act = 'Edit', ref = g === 'Settings' ? 'Business settings' : g;
     if (g === 'Period lock') { const o = prev.lockDate || '', n = cur.lockDate || ''; act = o === n ? 'GST filed mark' : (!n || (o && n < o)) ? 'Unlock' : 'Lock'; ref = n ? 'Books locked up to ' + fd(n) : 'Books unlocked'; }
@@ -956,6 +956,9 @@ Object.assign(I18N_EN, I18N_EN_F5); ['hi', 'mr', 'gu'].forEach(L => Object.assig
 const I18N_EN_G1 = {"g1.title": "POS — Counter billing", "g1.short": "POS / Counter", "g1.summary": "Counter summary", "g1.settings": "POS settings", "g1.search": "Search item or scan barcode (F2)", "g1.godown": "Godown", "g1.all": "All", "g1.noItems": "No items found", "g1.qty": "Qty", "g1.rate": "Rate", "g1.disc": "Disc %", "g1.billDisc": "Bill discount", "g1.subTotal": "Sub Total", "g1.discount": "Discount", "g1.taxable": "Taxable", "g1.roundOff": "Round Off", "g1.total": "Total", "g1.cashSale": "Cash Sale", "g1.pickParty": "Pick customer", "g1.phone": "Phone (optional)", "g1.cart": "Bill", "g1.items": "Items", "g1.empty": "Tap an item or scan a barcode to start", "g1.hold": "Hold", "g1.recall": "Recall", "g1.clear": "Clear", "g1.pay": "Pay (F9)", "g1.lastBill": "Last bill", "g1.change": "Change due", "g1.printAgain": "Print receipt", "g1.whatsapp": "WhatsApp", "g1.openInv": "Open Sales Invoice", "g1.emptyCart": "Add at least one item", "g1.held": "Bill held", "g1.heldBills": "Held bills", "g1.noHeld": "No held bills", "g1.recalled": "Bill recalled", "g1.clearQ": "Clear this bill?", "g1.cleared": "Bill cleared", "g1.paySheet": "Payment", "g1.saveBill": "Save bill", "g1.tendered": "Amount tendered", "g1.exact": "Exact", "g1.upiTo": "Ask the customer to pay by UPI to", "g1.upiNone": "No UPI ID set — add it in Settings → Printing", "g1.cardRef": "Card ref / last 4 digits (optional)", "g1.splitLeft": "Left to pay", "g1.creditBal": "Balance on credit", "g1.creditTo": "Bill amount goes to the customer's balance", "g1.creditNeed": "Credit sale needs a customer — pick a party", "g1.lessTend": "Amount tendered is less than the bill total", "g1.splitNone": "Enter the split amounts", "g1.splitMore": "Split amounts are more than the bill total", "g1.splitShort": "Split amounts must add up to the bill total (or pick a customer for the balance on credit)", "g1.billRate": "Billing Staff can change the rate", "g1.autoPrint": "Print receipt after saving", "g1.autoWa": "Open WhatsApp after saving (when a phone number is given)", "g1.favPick": "Favourite items (shown first)", "g1.save": "Save", "g1.saved": "POS settings saved", "g1.date": "Date", "g1.bills": "Bills", "g1.sales": "Total sales", "g1.byMode": "By payment mode", "g1.mode": "Mode", "g1.count": "Count", "g1.amount": "Amount", "g1.drawer": "Cash in drawer", "g1.opening": "Opening cash", "g1.cashIn": "Cash received", "g1.chgGiven": "Change given", "g1.expected": "Expected cash in drawer", "g1.counted": "Counted cash", "g1.diff": "Difference", "g1.note": "Note (needed when cash does not match)", "g1.closedAt": "Closed", "g1.noBills": "No POS bills on this day", "g1.printX": "Print X (no close)", "g1.reprint": "Reprint Z", "g1.closeZ": "Close counter (Z)", "g1.needNote": "Enter a note for the cash difference", "g1.zDone": "Counter closed ✓", "g1.cash": "Cash", "g1.upi": "UPI", "g1.card": "Card", "g1.split": "Split", "g1.credit": "Credit", "g1.b2bQ": "{0} has a GSTIN. B2B bills go through the normal Sales Invoice. Open it with this bill?", "g1.zQ": "Close the counter for {0}? Figures go to the audit trail."};
 const I18N_G1 = {"hi": {"g1.title": "POS — काउंटर बिलिंग", "g1.short": "POS / काउंटर", "g1.summary": "काउंटर सारांश", "g1.settings": "POS सेटिंग", "g1.search": "माल खोजें या बारकोड स्कैन करें (F2)", "g1.godown": "गोदाम", "g1.all": "सभी", "g1.noItems": "कोई माल नहीं मिला", "g1.qty": "मात्रा", "g1.rate": "रेट", "g1.disc": "छूट %", "g1.billDisc": "बिल पर छूट", "g1.subTotal": "उप-योग", "g1.discount": "छूट", "g1.taxable": "कर योग्य", "g1.roundOff": "राउंड ऑफ", "g1.total": "कुल", "g1.cashSale": "नकद बिक्री", "g1.pickParty": "ग्राहक चुनें", "g1.phone": "फ़ोन (वैकल्पिक)", "g1.cart": "बिल", "g1.items": "माल", "g1.empty": "शुरू करने के लिए माल पर टैप करें या बारकोड स्कैन करें", "g1.hold": "रोकें", "g1.recall": "वापस लाएँ", "g1.clear": "साफ़ करें", "g1.pay": "भुगतान (F9)", "g1.lastBill": "पिछला बिल", "g1.change": "लौटाने की रकम", "g1.printAgain": "रसीद प्रिंट करें", "g1.whatsapp": "WhatsApp", "g1.openInv": "बिक्री बिल खोलें", "g1.emptyCart": "कम से कम एक माल जोड़ें", "g1.held": "बिल रोका गया", "g1.heldBills": "रोके गए बिल", "g1.noHeld": "कोई रोका गया बिल नहीं", "g1.recalled": "बिल वापस लाया गया", "g1.clearQ": "यह बिल साफ़ करें?", "g1.cleared": "बिल साफ़ हो गया", "g1.paySheet": "भुगतान", "g1.saveBill": "बिल सेव करें", "g1.tendered": "ग्राहक ने दी रकम", "g1.exact": "पूरी रकम", "g1.upiTo": "ग्राहक से इस UPI ID पर भुगतान करने को कहें", "g1.upiNone": "UPI ID नहीं डाली — सेटिंग → प्रिंटिंग में डालें", "g1.cardRef": "कार्ड रेफ़ / आखिरी 4 अंक (वैकल्पिक)", "g1.splitLeft": "बाकी भुगतान", "g1.creditBal": "उधार में बाकी", "g1.creditTo": "बिल की रकम ग्राहक के खाते में उधार जाएगी", "g1.creditNeed": "उधार बिक्री के लिए ग्राहक ज़रूरी है — पार्टी चुनें", "g1.lessTend": "दी गई रकम बिल की कुल रकम से कम है", "g1.splitNone": "बँटवारे की रकमें डालें", "g1.splitMore": "बँटवारे की रकमें बिल से ज़्यादा हैं", "g1.splitShort": "बँटवारे की रकमों का जोड़ बिल के बराबर होना चाहिए (या बाकी उधार के लिए ग्राहक चुनें)", "g1.billRate": "बिलिंग स्टाफ रेट बदल सकता है", "g1.autoPrint": "सेव करने के बाद रसीद प्रिंट करें", "g1.autoWa": "सेव करने के बाद WhatsApp खोलें (फ़ोन नंबर हो तो)", "g1.favPick": "पसंदीदा माल (पहले दिखेंगे)", "g1.save": "सेव करें", "g1.saved": "POS सेटिंग सेव हो गई", "g1.date": "तारीख", "g1.bills": "बिल", "g1.sales": "कुल बिक्री", "g1.byMode": "भुगतान के तरीके अनुसार", "g1.mode": "तरीका", "g1.count": "संख्या", "g1.amount": "रकम", "g1.drawer": "दराज़ में नकद", "g1.opening": "शुरुआती नकद", "g1.cashIn": "मिला नकद", "g1.chgGiven": "लौटाई गई रकम", "g1.expected": "दराज़ में होना चाहिए", "g1.counted": "गिना हुआ नकद", "g1.diff": "अंतर", "g1.note": "नोट (नकद न मिले तो ज़रूरी)", "g1.closedAt": "बंद किया", "g1.noBills": "इस दिन कोई POS बिल नहीं", "g1.printX": "X प्रिंट (बंद किए बिना)", "g1.reprint": "Z दोबारा प्रिंट", "g1.closeZ": "काउंटर बंद करें (Z)", "g1.needNote": "नकद अंतर के लिए नोट लिखें", "g1.zDone": "काउंटर बंद हो गया ✓", "g1.cash": "नकद", "g1.upi": "UPI", "g1.card": "कार्ड", "g1.split": "बाँटकर", "g1.credit": "उधार", "g1.b2bQ": "{0} का GSTIN है। B2B बिल सामान्य बिक्री बिल से बनते हैं। इस बिल के साथ उसे खोलें?", "g1.zQ": "{0} के लिए काउंटर बंद करें? आँकड़े ऑडिट ट्रेल में जाएँगे।"}, "mr": {"g1.title": "POS — काउंटर बिलिंग", "g1.short": "POS / काउंटर", "g1.summary": "काउंटर सारांश", "g1.settings": "POS सेटिंग", "g1.search": "माल शोधा किंवा बारकोड स्कॅन करा (F2)", "g1.godown": "गोदाम", "g1.all": "सर्व", "g1.noItems": "माल सापडला नाही", "g1.qty": "नग", "g1.rate": "दर", "g1.disc": "सूट %", "g1.billDisc": "बिलावर सूट", "g1.subTotal": "उप-एकूण", "g1.discount": "सूट", "g1.taxable": "करपात्र", "g1.roundOff": "राउंड ऑफ", "g1.total": "एकूण", "g1.cashSale": "रोख विक्री", "g1.pickParty": "ग्राहक निवडा", "g1.phone": "फोन (ऐच्छिक)", "g1.cart": "बिल", "g1.items": "माल", "g1.empty": "सुरू करण्यासाठी मालावर टॅप करा किंवा बारकोड स्कॅन करा", "g1.hold": "थांबवा", "g1.recall": "परत आणा", "g1.clear": "साफ करा", "g1.pay": "पैसे घ्या (F9)", "g1.lastBill": "मागील बिल", "g1.change": "परत द्यायची रक्कम", "g1.printAgain": "पावती प्रिंट करा", "g1.whatsapp": "WhatsApp", "g1.openInv": "विक्री बिल उघडा", "g1.emptyCart": "किमान एक माल जोडा", "g1.held": "बिल थांबवले", "g1.heldBills": "थांबवलेली बिले", "g1.noHeld": "थांबवलेले बिल नाही", "g1.recalled": "बिल परत आणले", "g1.clearQ": "हे बिल साफ करायचे?", "g1.cleared": "बिल साफ झाले", "g1.paySheet": "पेमेंट", "g1.saveBill": "बिल सेव्ह करा", "g1.tendered": "ग्राहकाने दिलेली रक्कम", "g1.exact": "पूर्ण रक्कम", "g1.upiTo": "ग्राहकाला या UPI ID वर पैसे पाठवायला सांगा", "g1.upiNone": "UPI ID टाकलेला नाही — सेटिंग → प्रिंटिंग मध्ये टाका", "g1.cardRef": "कार्ड रेफ / शेवटचे 4 अंक (ऐच्छिक)", "g1.splitLeft": "बाकी रक्कम", "g1.creditBal": "उधारीत बाकी", "g1.creditTo": "बिलाची रक्कम ग्राहकाच्या खात्यावर उधार जाईल", "g1.creditNeed": "उधार विक्रीसाठी ग्राहक हवा — पार्टी निवडा", "g1.lessTend": "दिलेली रक्कम बिलाच्या एकूण रकमेपेक्षा कमी आहे", "g1.splitNone": "विभागणीच्या रकमा टाका", "g1.splitMore": "विभागणीच्या रकमा बिलापेक्षा जास्त आहेत", "g1.splitShort": "विभागणीच्या रकमांची बेरीज बिलाएवढी हवी (किंवा बाकी उधारीसाठी ग्राहक निवडा)", "g1.billRate": "बिलिंग स्टाफ दर बदलू शकतो", "g1.autoPrint": "सेव्ह केल्यावर पावती प्रिंट करा", "g1.autoWa": "सेव्ह केल्यावर WhatsApp उघडा (फोन नंबर असल्यास)", "g1.favPick": "आवडता माल (आधी दिसेल)", "g1.save": "सेव्ह करा", "g1.saved": "POS सेटिंग सेव्ह झाली", "g1.date": "तारीख", "g1.bills": "बिले", "g1.sales": "एकूण विक्री", "g1.byMode": "पेमेंट प्रकारानुसार", "g1.mode": "प्रकार", "g1.count": "संख्या", "g1.amount": "रक्कम", "g1.drawer": "ड्रॉवरमधील रोख", "g1.opening": "सुरुवातीची रोख", "g1.cashIn": "मिळालेली रोख", "g1.chgGiven": "परत दिलेली रक्कम", "g1.expected": "ड्रॉवरमध्ये असायला हवी", "g1.counted": "मोजलेली रोख", "g1.diff": "फरक", "g1.note": "नोंद (रोख जुळत नसल्यास आवश्यक)", "g1.closedAt": "बंद केले", "g1.noBills": "या दिवशी POS बिल नाही", "g1.printX": "X प्रिंट (बंद न करता)", "g1.reprint": "Z पुन्हा प्रिंट", "g1.closeZ": "काउंटर बंद करा (Z)", "g1.needNote": "रोख फरकासाठी नोंद लिहा", "g1.zDone": "काउंटर बंद झाले ✓", "g1.cash": "रोख", "g1.upi": "UPI", "g1.card": "कार्ड", "g1.split": "विभागून", "g1.credit": "उधार", "g1.b2bQ": "{0} चा GSTIN आहे. B2B बिले नेहमीच्या विक्री बिलातून होतात. हे बिल घेऊन ते उघडायचे?", "g1.zQ": "{0} साठी काउंटर बंद करायचे? आकडे ऑडिट ट्रेलमध्ये जातील."}, "gu": {"g1.title": "POS — કાઉન્ટર બિલિંગ", "g1.short": "POS / કાઉન્ટર", "g1.summary": "કાઉન્ટર સારાંશ", "g1.settings": "POS સેટિંગ", "g1.search": "માલ શોધો અથવા બારકોડ સ્કેન કરો (F2)", "g1.godown": "ગોડાઉન", "g1.all": "બધા", "g1.noItems": "કોઈ માલ મળ્યો નથી", "g1.qty": "જથ્થો", "g1.rate": "ભાવ", "g1.disc": "વળતર %", "g1.billDisc": "બિલ પર વળતર", "g1.subTotal": "પેટા સરવાળો", "g1.discount": "વળતર", "g1.taxable": "કરપાત્ર", "g1.roundOff": "રાઉન્ડ ઑફ", "g1.total": "કુલ", "g1.cashSale": "રોકડ વેચાણ", "g1.pickParty": "ગ્રાહક પસંદ કરો", "g1.phone": "ફોન (વૈકલ્પિક)", "g1.cart": "બિલ", "g1.items": "માલ", "g1.empty": "શરૂ કરવા માલ પર ટેપ કરો અથવા બારકોડ સ્કેન કરો", "g1.hold": "રોકો", "g1.recall": "પાછું લાવો", "g1.clear": "સાફ કરો", "g1.pay": "ચુકવણી (F9)", "g1.lastBill": "છેલ્લું બિલ", "g1.change": "પાછા આપવાની રકમ", "g1.printAgain": "રસીદ પ્રિન્ટ કરો", "g1.whatsapp": "WhatsApp", "g1.openInv": "વેચાણ બિલ ખોલો", "g1.emptyCart": "ઓછામાં ઓછો એક માલ ઉમેરો", "g1.held": "બિલ રોક્યું", "g1.heldBills": "રોકેલા બિલ", "g1.noHeld": "કોઈ રોકેલું બિલ નથી", "g1.recalled": "બિલ પાછું લાવ્યા", "g1.clearQ": "આ બિલ સાફ કરવું છે?", "g1.cleared": "બિલ સાફ થયું", "g1.paySheet": "ચુકવણી", "g1.saveBill": "બિલ સેવ કરો", "g1.tendered": "ગ્રાહકે આપેલી રકમ", "g1.exact": "પૂરી રકમ", "g1.upiTo": "ગ્રાહકને આ UPI ID પર ચુકવણી કરવા કહો", "g1.upiNone": "UPI ID નાખ્યું નથી — સેટિંગ → પ્રિન્ટિંગમાં નાખો", "g1.cardRef": "કાર્ડ રેફ / છેલ્લા 4 અંક (વૈકલ્પિક)", "g1.splitLeft": "બાકી ચુકવણી", "g1.creditBal": "ઉધારમાં બાકી", "g1.creditTo": "બિલની રકમ ગ્રાહકના ખાતે ઉધાર જશે", "g1.creditNeed": "ઉધાર વેચાણ માટે ગ્રાહક જરૂરી છે — પાર્ટી પસંદ કરો", "g1.lessTend": "આપેલી રકમ બિલની કુલ રકમથી ઓછી છે", "g1.splitNone": "વહેંચણીની રકમો નાખો", "g1.splitMore": "વહેંચણીની રકમો બિલથી વધુ છે", "g1.splitShort": "વહેંચણીની રકમોનો સરવાળો બિલ જેટલો હોવો જોઈએ (અથવા બાકી ઉધાર માટે ગ્રાહક પસંદ કરો)", "g1.billRate": "બિલિંગ સ્ટાફ ભાવ બદલી શકે", "g1.autoPrint": "સેવ કર્યા પછી રસીદ પ્રિન્ટ કરો", "g1.autoWa": "સેવ કર્યા પછી WhatsApp ખોલો (ફોન નંબર હોય તો)", "g1.favPick": "મનપસંદ માલ (પહેલા દેખાશે)", "g1.save": "સેવ કરો", "g1.saved": "POS સેટિંગ સેવ થયું", "g1.date": "તારીખ", "g1.bills": "બિલ", "g1.sales": "કુલ વેચાણ", "g1.byMode": "ચુકવણીની રીત પ્રમાણે", "g1.mode": "રીત", "g1.count": "સંખ્યા", "g1.amount": "રકમ", "g1.drawer": "ડ્રોઅરમાં રોકડ", "g1.opening": "શરૂઆતની રોકડ", "g1.cashIn": "મળેલી રોકડ", "g1.chgGiven": "પાછી આપેલી રકમ", "g1.expected": "ડ્રોઅરમાં હોવી જોઈએ", "g1.counted": "ગણેલી રોકડ", "g1.diff": "તફાવત", "g1.note": "નોંધ (રોકડ ન મળે તો જરૂરી)", "g1.closedAt": "બંધ કર્યું", "g1.noBills": "આ દિવસે કોઈ POS બિલ નથી", "g1.printX": "X પ્રિન્ટ (બંધ કર્યા વગર)", "g1.reprint": "Z ફરી પ્રિન્ટ", "g1.closeZ": "કાઉન્ટર બંધ કરો (Z)", "g1.needNote": "રોકડ તફાવત માટે નોંધ લખો", "g1.zDone": "કાઉન્ટર બંધ થયું ✓", "g1.cash": "રોકડ", "g1.upi": "UPI", "g1.card": "કાર્ડ", "g1.split": "વહેંચીને", "g1.credit": "ઉધાર", "g1.b2bQ": "{0} નો GSTIN છે. B2B બિલ સામાન્ય વેચાણ બિલથી બને છે. આ બિલ સાથે તે ખોલવું છે?", "g1.zQ": "{0} માટે કાઉન્ટર બંધ કરવું છે? આંકડા ઑડિટ ટ્રેલમાં જશે."}};
 Object.assign(I18N_EN, I18N_EN_G1); ['hi', 'mr', 'gu'].forEach(L => Object.assign(I18N[L], I18N_G1[L]));
+const I18N_EN_G2 = {"g2.lastDay": "Last day", "g2.day": "Day", "g2.st.paused": "Paused", "g2.st.ended": "Ended", "g2.st.active": "Active", "g2.whyAuto": "Could not be saved automatically", "g2.m.drafts": "{0} draft(s) to review", "g2.m.saved": "{0} invoice(s) saved", "g2.m.pending": "{0} waiting for approval", "g2.m.locked": "{0} skipped (books locked)", "g2.m.head": "Recurring bills", "g2.m.none": "Nothing due — all recurring bills are up to date", "g2.made": "Invoices saved", "g2.wa": "WhatsApp", "g2.noDraft": "Draft not found", "g2.delDraftQ": "Delete this draft? This period will not be billed again.", "g2.delete": "Delete", "g2.draftDel": "Draft deleted", "g2.e.party": "Select a party", "g2.e.lines": "Add at least one item or service line", "g2.e.freq": "Select how often", "g2.e.dom": "Day of month must be 1–28 or Last day", "g2.e.start": "Select the start date", "g2.e.end": "End date must be on or after the start date", "g2.e.count": "Number of invoices must be 1–999", "g2.e.role": "Not allowed for your role", "g2.paused": "Paused", "g2.resumed": "Resumed", "g2.delQ": "Delete this recurring bill? Invoices already made stay; its drafts are deleted.", "g2.deleted": "Recurring bill deleted", "g2.due": "Recurring due", "g2.dueSub": "Drafts waiting — tap to review and save", "g2.title": "Recurring bills", "g2.intro": "Bills that repeat — rent, AMC, monthly supply. Due bills are made when the app opens (or tap Run now): as drafts to review, or saved straight as invoices.", "g2.new": "New recurring bill", "g2.run": "Run now", "g2.drafts": "Drafts to review", "g2.review": "Needs review", "g2.approve": "Approve & save", "g2.edit": "Edit", "g2.noDrafts": "No drafts waiting", "g2.tpls": "Recurring bills", "g2.modeSaveS": "auto-save", "g2.modeDraftS": "draft", "g2.next": "Next", "g2.none": "No recurring bills yet", "g2.noneSub": "Make one for rent, AMC or a fixed monthly supply.", "g2.h.draft": "Draft", "g2.h.saved": "Saved", "g2.h.pending": "Waiting for approval", "g2.h.deleted": "Draft deleted", "g2.h.locked": "Skipped — books locked", "g2.h.paused": "Skipped — paused", "g2.h.saving": "Saving", "g2.party": "Party", "g2.freq": "Frequency", "g2.start": "Start date", "g2.ends": "Ends", "g2.afterN": "After {0} invoices", "g2.never": "Never", "g2.mode": "When due", "g2.modeSave": "Create and save invoice", "g2.modeDraft": "Create draft for review", "g2.amount": "Amount", "g2.nextDue": "Next due", "g2.status": "Status", "g2.editT": "Edit", "g2.resume": "Resume", "g2.pause": "Pause", "g2.history": "History", "g2.noHist": "Nothing made yet", "g2.editTitle": "Edit recurring bill", "g2.name": "Name (optional)", "g2.namePh": "e.g. Shop rent", "g2.pick": "Select", "g2.lines": "Items / services", "g2.item": "Item", "g2.qty": "Qty", "g2.rate": "Rate", "g2.disc": "Disc %", "g2.remove": "Remove", "g2.addItem": "Add item", "g2.addSvc": "Service line (rent, AMC …)", "g2.dom": "Day of month", "g2.onDate": "On a date", "g2.afterCount": "After a number of invoices", "g2.endDate": "End date", "g2.count": "Number of invoices", "g2.narr": "Narration (printed on the bill)", "g2.narrHelp": "You can use {month}, {year} and {period} — filled for each bill.", "g2.waOpt": "Open WhatsApp share after saving", "g2.first": "First bill", "g2.saveT": "Save recurring bill", "g2.noItems": "Add an item first", "g2.savedT": "Recurring bill saved", "g2.svcName": "Description", "g2.svcPh": "e.g. Shop rent", "g2.add": "Add", "g2.e.svc": "Enter the description", "g2.e.sac": "SAC must be 4–8 digits", "g2.e.rate": "Enter the rate", "g2.short": "Recurring bills", "g2.f.w": "Weekly", "g2.f.m": "Monthly", "g2.f.q": "Quarterly", "g2.f.h": "Half-yearly", "g2.f.y": "Yearly"};
+const I18N_G2 = {"hi": {"g2.lastDay": "महीने का आखिरी दिन", "g2.day": "तारीख", "g2.st.paused": "रोका गया", "g2.st.ended": "समाप्त", "g2.st.active": "चालू", "g2.whyAuto": "अपने आप सेव नहीं हो सका", "g2.m.drafts": "{0} ड्राफ्ट जाँचने हैं", "g2.m.saved": "{0} बिल सेव हुए", "g2.m.pending": "{0} मंज़ूरी के इंतज़ार में", "g2.m.locked": "{0} छोड़े गए (खाते लॉक)", "g2.m.head": "बार-बार के बिल", "g2.m.none": "कुछ बाकी नहीं — सभी बार-बार के बिल अप-टू-डेट हैं", "g2.made": "सेव हुए बिल", "g2.wa": "WhatsApp", "g2.noDraft": "ड्राफ्ट नहीं मिला", "g2.delDraftQ": "यह ड्राफ्ट हटाएँ? इस अवधि का बिल फिर नहीं बनेगा।", "g2.delete": "हटाएँ", "g2.draftDel": "ड्राफ्ट हटाया गया", "g2.e.party": "पार्टी चुनें", "g2.e.lines": "कम से कम एक माल या सेवा लाइन जोड़ें", "g2.e.freq": "कितनी बार — चुनें", "g2.e.dom": "महीने का दिन 1–28 या आखिरी दिन होना चाहिए", "g2.e.start": "शुरू की तारीख चुनें", "g2.e.end": "अंतिम तारीख शुरू की तारीख के बाद होनी चाहिए", "g2.e.count": "बिलों की संख्या 1–999 होनी चाहिए", "g2.e.role": "आपकी भूमिका के लिए अनुमति नहीं", "g2.paused": "रोका गया", "g2.resumed": "फिर शुरू", "g2.delQ": "यह बार-बार का बिल हटाएँ? बने हुए बिल रहेंगे; इसके ड्राफ्ट हट जाएँगे।", "g2.deleted": "बार-बार का बिल हटाया गया", "g2.due": "बार-बार के बिल बाकी", "g2.dueSub": "ड्राफ्ट इंतज़ार में — जाँचने और सेव करने के लिए टैप करें", "g2.title": "बार-बार के बिल", "g2.intro": "दोहराए जाने वाले बिल — किराया, AMC, हर महीने की सप्लाई। ऐप खुलने पर (या अभी चलाएँ दबाने पर) बाकी बिल बनते हैं: जाँच के लिए ड्राफ्ट, या सीधे सेव बिल।", "g2.new": "नया बार-बार का बिल", "g2.run": "अभी चलाएँ", "g2.drafts": "जाँच के लिए ड्राफ्ट", "g2.review": "जाँच ज़रूरी", "g2.approve": "मंज़ूर करें और सेव करें", "g2.edit": "बदलें", "g2.noDrafts": "कोई ड्राफ्ट इंतज़ार में नहीं", "g2.tpls": "बार-बार के बिल", "g2.modeSaveS": "अपने आप सेव", "g2.modeDraftS": "ड्राफ्ट", "g2.next": "अगला", "g2.none": "अभी कोई बार-बार का बिल नहीं", "g2.noneSub": "किराया, AMC या तय मासिक सप्लाई के लिए एक बनाएँ।", "g2.h.draft": "ड्राफ्ट", "g2.h.saved": "सेव हुआ", "g2.h.pending": "मंज़ूरी के इंतज़ार में", "g2.h.deleted": "ड्राफ्ट हटाया गया", "g2.h.locked": "छोड़ा गया — खाते लॉक", "g2.h.paused": "छोड़ा गया — रोका हुआ", "g2.h.saving": "सेव हो रहा है", "g2.party": "पार्टी", "g2.freq": "कितनी बार", "g2.start": "शुरू की तारीख", "g2.ends": "कब तक", "g2.afterN": "{0} बिलों के बाद", "g2.never": "कभी नहीं", "g2.mode": "बिल बाकी होने पर", "g2.modeSave": "बिल बनाकर सेव करें", "g2.modeDraft": "जाँच के लिए ड्राफ्ट बनाएँ", "g2.amount": "रकम", "g2.nextDue": "अगली तारीख", "g2.status": "स्थिति", "g2.editT": "बदलें", "g2.resume": "फिर शुरू करें", "g2.pause": "रोकें", "g2.history": "इतिहास", "g2.noHist": "अभी कुछ नहीं बना", "g2.editTitle": "बार-बार का बिल बदलें", "g2.name": "नाम (वैकल्पिक)", "g2.namePh": "जैसे दुकान का किराया", "g2.pick": "चुनें", "g2.lines": "माल / सेवाएँ", "g2.item": "माल", "g2.qty": "मात्रा", "g2.rate": "रेट", "g2.disc": "छूट %", "g2.remove": "हटाएँ", "g2.addItem": "माल जोड़ें", "g2.addSvc": "सेवा लाइन (किराया, AMC …)", "g2.dom": "महीने का दिन", "g2.onDate": "किसी तारीख को", "g2.afterCount": "कुछ बिलों के बाद", "g2.endDate": "अंतिम तारीख", "g2.count": "बिलों की संख्या", "g2.narr": "विवरण (बिल पर छपेगा)", "g2.narrHelp": "आप {month}, {year} और {period} लिख सकते हैं — हर बिल में भर दिया जाएगा।", "g2.waOpt": "सेव के बाद WhatsApp शेयर खोलें", "g2.first": "पहला बिल", "g2.saveT": "बार-बार का बिल सेव करें", "g2.noItems": "पहले एक माल जोड़ें", "g2.savedT": "बार-बार का बिल सेव हुआ", "g2.svcName": "विवरण", "g2.svcPh": "जैसे दुकान का किराया", "g2.add": "जोड़ें", "g2.e.svc": "विवरण लिखें", "g2.e.sac": "SAC 4–8 अंकों का होना चाहिए", "g2.e.rate": "रेट डालें", "g2.short": "बार-बार के बिल", "g2.f.w": "साप्ताहिक", "g2.f.m": "मासिक", "g2.f.q": "तिमाही", "g2.f.h": "छमाही", "g2.f.y": "वार्षिक"}, "mr": {"g2.lastDay": "महिन्याचा शेवटचा दिवस", "g2.day": "तारीख", "g2.st.paused": "थांबवले", "g2.st.ended": "संपले", "g2.st.active": "चालू", "g2.whyAuto": "आपोआप सेव्ह होऊ शकले नाही", "g2.m.drafts": "{0} ड्राफ्ट तपासायचे", "g2.m.saved": "{0} बिले सेव्ह झाली", "g2.m.pending": "{0} मंजुरीच्या प्रतीक्षेत", "g2.m.locked": "{0} वगळले (खाती लॉक)", "g2.m.head": "नियमित बिले", "g2.m.none": "काही बाकी नाही — सर्व नियमित बिले अद्ययावत आहेत", "g2.made": "सेव्ह झालेली बिले", "g2.wa": "WhatsApp", "g2.noDraft": "ड्राफ्ट सापडला नाही", "g2.delDraftQ": "हा ड्राफ्ट काढायचा? या कालावधीचे बिल पुन्हा होणार नाही.", "g2.delete": "काढा", "g2.draftDel": "ड्राफ्ट काढला", "g2.e.party": "पार्टी निवडा", "g2.e.lines": "किमान एक माल किंवा सेवा ओळ जोडा", "g2.e.freq": "किती वेळा — निवडा", "g2.e.dom": "महिन्याचा दिवस 1–28 किंवा शेवटचा दिवस हवा", "g2.e.start": "सुरुवातीची तारीख निवडा", "g2.e.end": "शेवटची तारीख सुरुवातीच्या तारखेनंतर हवी", "g2.e.count": "बिलांची संख्या 1–999 हवी", "g2.e.role": "तुमच्या भूमिकेसाठी परवानगी नाही", "g2.paused": "थांबवले", "g2.resumed": "पुन्हा सुरू", "g2.delQ": "हे नियमित बिल काढायचे? झालेली बिले राहतील; त्याचे ड्राफ्ट काढले जातील.", "g2.deleted": "नियमित बिल काढले", "g2.due": "नियमित बिले बाकी", "g2.dueSub": "ड्राफ्ट प्रतीक्षेत — तपासून सेव्ह करण्यासाठी टॅप करा", "g2.title": "नियमित बिले", "g2.intro": "पुन्हा पुन्हा येणारी बिले — भाडे, AMC, मासिक पुरवठा. ॲप उघडल्यावर (किंवा आता चालवा दाबल्यावर) बाकी बिले होतात: तपासणीसाठी ड्राफ्ट, किंवा थेट सेव्ह बिल.", "g2.new": "नवीन नियमित बिल", "g2.run": "आता चालवा", "g2.drafts": "तपासणीसाठी ड्राफ्ट", "g2.review": "तपासणी आवश्यक", "g2.approve": "मंजूर करून सेव्ह करा", "g2.edit": "बदला", "g2.noDrafts": "कोणताही ड्राफ्ट प्रतीक्षेत नाही", "g2.tpls": "नियमित बिले", "g2.modeSaveS": "आपोआप सेव्ह", "g2.modeDraftS": "ड्राफ्ट", "g2.next": "पुढील", "g2.none": "अजून नियमित बिल नाही", "g2.noneSub": "भाडे, AMC किंवा ठरलेल्या मासिक पुरवठ्यासाठी एक बनवा.", "g2.h.draft": "ड्राफ्ट", "g2.h.saved": "सेव्ह झाले", "g2.h.pending": "मंजुरीच्या प्रतीक्षेत", "g2.h.deleted": "ड्राफ्ट काढला", "g2.h.locked": "वगळले — खाती लॉक", "g2.h.paused": "वगळले — थांबवलेले", "g2.h.saving": "सेव्ह होत आहे", "g2.party": "पार्टी", "g2.freq": "किती वेळा", "g2.start": "सुरुवातीची तारीख", "g2.ends": "कधीपर्यंत", "g2.afterN": "{0} बिलांनंतर", "g2.never": "कधीच नाही", "g2.mode": "बिल देय झाल्यावर", "g2.modeSave": "बिल करून सेव्ह करा", "g2.modeDraft": "तपासणीसाठी ड्राफ्ट करा", "g2.amount": "रक्कम", "g2.nextDue": "पुढील तारीख", "g2.status": "स्थिती", "g2.editT": "बदला", "g2.resume": "पुन्हा सुरू करा", "g2.pause": "थांबवा", "g2.history": "इतिहास", "g2.noHist": "अजून काही झाले नाही", "g2.editTitle": "नियमित बिल बदला", "g2.name": "नाव (ऐच्छिक)", "g2.namePh": "उदा. दुकानाचे भाडे", "g2.pick": "निवडा", "g2.lines": "माल / सेवा", "g2.item": "माल", "g2.qty": "नग", "g2.rate": "दर", "g2.disc": "सूट %", "g2.remove": "काढा", "g2.addItem": "माल जोडा", "g2.addSvc": "सेवा ओळ (भाडे, AMC …)", "g2.dom": "महिन्याचा दिवस", "g2.onDate": "एका तारखेला", "g2.afterCount": "काही बिलांनंतर", "g2.endDate": "शेवटची तारीख", "g2.count": "बिलांची संख्या", "g2.narr": "तपशील (बिलावर छापला जाईल)", "g2.narrHelp": "तुम्ही {month}, {year} आणि {period} वापरू शकता — प्रत्येक बिलात भरले जाईल.", "g2.waOpt": "सेव्ह केल्यावर WhatsApp शेअर उघडा", "g2.first": "पहिले बिल", "g2.saveT": "नियमित बिल सेव्ह करा", "g2.noItems": "आधी एक माल जोडा", "g2.savedT": "नियमित बिल सेव्ह झाले", "g2.svcName": "तपशील", "g2.svcPh": "उदा. दुकानाचे भाडे", "g2.add": "जोडा", "g2.e.svc": "तपशील लिहा", "g2.e.sac": "SAC 4–8 अंकी हवा", "g2.e.rate": "दर टाका", "g2.short": "नियमित बिले", "g2.f.w": "साप्ताहिक", "g2.f.m": "मासिक", "g2.f.q": "त्रैमासिक", "g2.f.h": "सहामाही", "g2.f.y": "वार्षिक"}, "gu": {"g2.lastDay": "મહિનાનો છેલ્લો દિવસ", "g2.day": "તારીખ", "g2.st.paused": "રોકેલું", "g2.st.ended": "પૂરું", "g2.st.active": "ચાલુ", "g2.whyAuto": "આપમેળે સેવ થઈ શક્યું નહીં", "g2.m.drafts": "{0} ડ્રાફ્ટ તપાસવાના", "g2.m.saved": "{0} બિલ સેવ થયા", "g2.m.pending": "{0} મંજૂરીની રાહમાં", "g2.m.locked": "{0} છોડ્યા (હિસાબ લૉક)", "g2.m.head": "નિયમિત બિલ", "g2.m.none": "કંઈ બાકી નથી — બધા નિયમિત બિલ અપ-ટુ-ડેટ છે", "g2.made": "સેવ થયેલા બિલ", "g2.wa": "WhatsApp", "g2.noDraft": "ડ્રાફ્ટ મળ્યો નથી", "g2.delDraftQ": "આ ડ્રાફ્ટ કાઢી નાખવો છે? આ સમયગાળાનું બિલ ફરી નહીં બને.", "g2.delete": "કાઢી નાખો", "g2.draftDel": "ડ્રાફ્ટ કાઢી નાખ્યો", "g2.e.party": "પાર્ટી પસંદ કરો", "g2.e.lines": "ઓછામાં ઓછી એક માલ કે સેવા લાઇન ઉમેરો", "g2.e.freq": "કેટલી વાર — પસંદ કરો", "g2.e.dom": "મહિનાનો દિવસ 1–28 અથવા છેલ્લો દિવસ હોવો જોઈએ", "g2.e.start": "શરૂઆતની તારીખ પસંદ કરો", "g2.e.end": "છેલ્લી તારીખ શરૂઆતની તારીખ પછી હોવી જોઈએ", "g2.e.count": "બિલની સંખ્યા 1–999 હોવી જોઈએ", "g2.e.role": "તમારી ભૂમિકા માટે મંજૂરી નથી", "g2.paused": "રોકેલું", "g2.resumed": "ફરી શરૂ", "g2.delQ": "આ નિયમિત બિલ કાઢી નાખવું છે? બનેલા બિલ રહેશે; તેના ડ્રાફ્ટ કાઢી નખાશે.", "g2.deleted": "નિયમિત બિલ કાઢી નાખ્યું", "g2.due": "નિયમિત બિલ બાકી", "g2.dueSub": "ડ્રાફ્ટ રાહમાં — તપાસીને સેવ કરવા ટેપ કરો", "g2.title": "નિયમિત બિલ", "g2.intro": "વારંવાર આવતા બિલ — ભાડું, AMC, માસિક પુરવઠો. ઍપ ખૂલે ત્યારે (અથવા હમણાં ચલાવો દબાવતાં) બાકી બિલ બને છે: તપાસ માટે ડ્રાફ્ટ, અથવા સીધા સેવ બિલ.", "g2.new": "નવું નિયમિત બિલ", "g2.run": "હમણાં ચલાવો", "g2.drafts": "તપાસ માટે ડ્રાફ્ટ", "g2.review": "તપાસ જરૂરી", "g2.approve": "મંજૂર કરી સેવ કરો", "g2.edit": "બદલો", "g2.noDrafts": "કોઈ ડ્રાફ્ટ રાહમાં નથી", "g2.tpls": "નિયમિત બિલ", "g2.modeSaveS": "આપમેળે સેવ", "g2.modeDraftS": "ડ્રાફ્ટ", "g2.next": "આગળનું", "g2.none": "હજી કોઈ નિયમિત બિલ નથી", "g2.noneSub": "ભાડું, AMC અથવા નક્કી માસિક પુરવઠા માટે એક બનાવો.", "g2.h.draft": "ડ્રાફ્ટ", "g2.h.saved": "સેવ થયું", "g2.h.pending": "મંજૂરીની રાહમાં", "g2.h.deleted": "ડ્રાફ્ટ કાઢી નાખ્યો", "g2.h.locked": "છોડ્યું — હિસાબ લૉક", "g2.h.paused": "છોડ્યું — રોકેલું", "g2.h.saving": "સેવ થાય છે", "g2.party": "પાર્ટી", "g2.freq": "કેટલી વાર", "g2.start": "શરૂઆતની તારીખ", "g2.ends": "ક્યાં સુધી", "g2.afterN": "{0} બિલ પછી", "g2.never": "ક્યારેય નહીં", "g2.mode": "બિલ બાકી થાય ત્યારે", "g2.modeSave": "બિલ બનાવી સેવ કરો", "g2.modeDraft": "તપાસ માટે ડ્રાફ્ટ બનાવો", "g2.amount": "રકમ", "g2.nextDue": "આગળની તારીખ", "g2.status": "સ્થિતિ", "g2.editT": "બદલો", "g2.resume": "ફરી શરૂ કરો", "g2.pause": "રોકો", "g2.history": "ઇતિહાસ", "g2.noHist": "હજી કંઈ બન્યું નથી", "g2.editTitle": "નિયમિત બિલ બદલો", "g2.name": "નામ (વૈકલ્પિક)", "g2.namePh": "દા.ત. દુકાનનું ભાડું", "g2.pick": "પસંદ કરો", "g2.lines": "માલ / સેવાઓ", "g2.item": "માલ", "g2.qty": "જથ્થો", "g2.rate": "ભાવ", "g2.disc": "વળતર %", "g2.remove": "કાઢો", "g2.addItem": "માલ ઉમેરો", "g2.addSvc": "સેવા લાઇન (ભાડું, AMC …)", "g2.dom": "મહિનાનો દિવસ", "g2.onDate": "કોઈ તારીખે", "g2.afterCount": "અમુક બિલ પછી", "g2.endDate": "છેલ્લી તારીખ", "g2.count": "બિલની સંખ્યા", "g2.narr": "વિગત (બિલ પર છપાશે)", "g2.narrHelp": "તમે {month}, {year} અને {period} વાપરી શકો — દરેક બિલમાં ભરાઈ જશે.", "g2.waOpt": "સેવ પછી WhatsApp શેર ખોલો", "g2.first": "પહેલું બિલ", "g2.saveT": "નિયમિત બિલ સેવ કરો", "g2.noItems": "પહેલા એક માલ ઉમેરો", "g2.savedT": "નિયમિત બિલ સેવ થયું", "g2.svcName": "વિગત", "g2.svcPh": "દા.ત. દુકાનનું ભાડું", "g2.add": "ઉમેરો", "g2.e.svc": "વિગત લખો", "g2.e.sac": "SAC 4–8 અંકનો હોવો જોઈએ", "g2.e.rate": "ભાવ નાખો", "g2.short": "નિયમિત બિલ", "g2.f.w": "સાપ્તાહિક", "g2.f.m": "માસિક", "g2.f.q": "ત્રિમાસિક", "g2.f.h": "છમાસિક", "g2.f.y": "વાર્ષિક"}};
+Object.assign(I18N_EN, I18N_EN_G2); ['hi', 'mr', 'gu'].forEach(L => Object.assign(I18N[L], I18N_G2[L]));
 function lang() { try { const l = localStorage.getItem('erpLang'); return l && I18N[l] ? l : 'en'; } catch (e) { return 'en'; } }
 function setLang(l) { try { if (l && I18N[l]) localStorage.setItem('erpLang', l); else localStorage.removeItem('erpLang'); } catch (e) { } document.documentElement.lang = lang(); }
 function invLang() { try { const l = localStorage.getItem('erpInvLang'); return l && I18N[l] ? l : 'en'; } catch (e) { return 'en'; } }
@@ -1087,6 +1090,7 @@ function openOv(html, center) {
 function closeOv() { const ov = $('#ov'); ov.classList.remove('on'); ov.innerHTML = ''; if (OVCB) { const f = OVCB; OVCB = null; f(); } }
 function ask(msg, { ok = 'Yes', cancel = 'No', danger = false } = {}) {
   if (i18nScope()) { msg = trMsg(msg); ok = trText(ok); cancel = trText(cancel); }
+  if (REC_AUTO) { REC_ASKED = msg; return Promise.resolve(false); } // recurring auto-save never waits on a dialog: the bill becomes a draft to review
   return new Promise(res => {
     OVCB = () => res(false);
     openOv(`<div class="dlg" role="dialog"><p>${msg}</p><div class="btns"><button class="btn ghost" id="dNo">${cancel}</button><button class="btn ${danger ? 'dan' : ''}" id="dYes">${ok}</button></div></div>`, true);
@@ -1209,6 +1213,7 @@ function route() {
       case 'loans': return vLoans();
       case 'loan': return b === 'new' ? vLoanForm(q) : vLoan(b);
       case 'pos': return vPosScreen(b);
+      case 'recurring': return vRecurring(b, c);
       default: go('home');
     }
   } catch (e) { console.warn(e); $('#main').innerHTML = emptyBox('⚠️', 'Something went wrong', esc(e.message)); }
@@ -1289,6 +1294,7 @@ function vHome() {
   $('#main').innerHTML = `${ROLE() === 'ca' ? `<div class="card" id="caBanner" style="font-size:13px;border-left:4px solid #6366f1">👔 You are viewing <b>${esc(co().name || 'client')}</b> as Accountant / CA (read-only). <a href="#/clients">Switch client</a><div class="btns" style="margin-top:8px"><button class="btn ghost sm" id="caFull" onclick="fullReportSheet()">🖨 Full Client Report</button><button class="btn ghost sm" id="caXml" onclick="xmlSheet()">📤 Accounting XML export</button></div></div>` : ''}
   ${nq ? `<div class="card" id="qBadge" onclick="go('queries')" style="cursor:pointer;border-left:4px solid #f59e0b;display:flex;align-items:center;gap:8px">💬 <b><span id="qCount">${nq}</span> open question${nq === 1 ? '' : 's'}</b><span class="mu" style="font-size:12.5px">— tap to view and reply</span></div>` : ''}
   ${mcHomeCard()}
+  ${recHomeCard()}
   ${wkHomeCard()}
   ${cmpHomeCard()}
   ${budHomeCard()}
@@ -3176,7 +3182,7 @@ async function prFile(kind) {
 /* ================= More ================= */
 function vMore() {
   hdr('More', { right: searchBtn() });
-  const m = [['pos', '🧾', PT('short', 'POS / Counter')], ['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ['labels', '🏷', 'Barcode Labels'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ...(canPay() ? [['payroll', '👷', 'Payroll']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ...(can('reports') ? [['budget', '📊', 'Budgets'], ['cheques', '🧾', 'Cheque Register'], ['loans', '🏦', 'Loans / EMI']] : []), ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
+  const m = [['pos', '🧾', PT('short', 'POS / Counter')], ['recurring', '🔁', RT('short', 'Recurring bills')], ['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ['labels', '🏷', 'Barcode Labels'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ...(canPay() ? [['payroll', '👷', 'Payroll']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ...(can('reports') ? [['budget', '📊', 'Budgets'], ['cheques', '🧾', 'Cheque Register'], ['loans', '🏦', 'Loans / EMI']] : []), ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
   $('#main').innerHTML = `<div class="mgrid">${m.map(([h, i, l]) => `<button onclick="go('${h}')"><span class="i">${i}</span>${l}</button>`).join('')}</div>
   <div class="card"><h3>New Entry</h3><div class="btns"><button class="btn" onclick="go('new/sale')">+ Sales Invoice</button><button class="btn sec" onclick="go('new/purchase')">+ Purchase Bill</button><button class="btn ghost" onclick="go('new/quote')">+ Quotation</button></div></div>
   <div class="card"><div class="kv"><span>Business</span><b>${esc(co().name)}</b></div><div class="kv"><span>Tax mode</span><span id="moreTax">${TAXMODES.find(x => x[0] === taxMode())[1]}</span></div>${isGstCo() ? `<div class="kv"><span>GSTIN</span><span>${esc(co().gstin || '—')}</span></div>` : ''}<div class="kv"><span>Data</span><span>${S.items.length} items · ${S.parties.length} parties · ${S.vouchers.length} entries</span></div></div>`;
@@ -3231,6 +3237,8 @@ function vVoucherForm(type, existing, q) {
       if (d.ship) v.ship = clone(d.ship); if (d.tr) v.tr = clone(d.tr);
       v.lines = I.lines.filter(x => x.pend > 1e-9).map(x => { const l = clone(x.l); ['taxable', 'tax', 'cessAmt', 'amount', 'c', 's', 'i', 'lid'].forEach(k => delete l[k]); l.qty = x.pend; l.dcId = d.id; l.dline = x.l.lid; if (gdMulti() && !l.svc && !l.godown) l.godown = 'main'; return l; });
       v.no = nextNo(type, v.date);
+    } else if (q.rd && type === 'sale' && recDraft(q.rd)) { // recurring draft opened in the normal sales form; saving it records the period
+      const d = recDraft(q.rd); v = { ...base(), ...clone(d.v), id: 'rv_' + d.recId + '_' + d.key, recDraft: d.id }; v.no = nextNo(type, v.date);
     } else { v = base(); if (isDc(type)) v.purpose = 'approval'; v.no = nextNo(type, v.date); }
     F = { route, v, isNew: !existing, autoNo: !existing, open: {} };
   }
@@ -3396,7 +3404,7 @@ function addLine(it) {
   }
   vfDraw();
 }
-function vfDraw() { return F && F.pos ? posDrawCart() : drawVForm(); }
+function vfDraw() { return F && F.rec ? null : F && F.pos ? posDrawCart() : drawVForm(); }
 function updTotals() {
   const v = F.v; calcVoucher(v); const el = $('#vf_tots'); if (!el) return;
   const st = showTax(v);
@@ -3485,10 +3493,13 @@ async function saveVoucher() {
     if (!(await ask(`<b>Expired batch on this bill:</b><br><br>${lst.map(esc).join('<br>')}<br><br>Sell it anyway? This will be recorded in the audit trail.`, { ok: 'Yes, sell expired', cancel: 'Cancel', danger: true }))) return;
     expOv = lst.join('; '); } }
   if (t.stock < 0) { const needs = new Map(); v.lines.forEach(l => needs.set(l.itemId, (needs.get(l.itemId) || 0) + num(l.qty))); const old = F.isNew ? null : vch(v.id); if (!(await stockWarn(needs, old))) return; if (!(await batchWarn(v.lines.filter(l => bLineKind(l) === 'out'), l => l.godown, old))) return; }
+  const rdId = v.recDraft; delete v.recDraft;
   await saveRec('vouchers', v); await bumpNo(v.type, v.no, v.date, v.type === 'sale' && v.nonGst);
+  if (rdId) await recDraftDone(rdId, v);
   if (expOv) await audLog('Expired batch override', 'vouchers', v, `Owner confirmed sale of expired stock: ${expOv}`);
   if (v.fromQuote) { const qv = vch(v.fromQuote); if (qv && qv.converted !== v.id) { qv.converted = v.id; qv.convertedNo = v.no; await saveRec('vouchers', qv); } }
   toast(v.appr === 'pending' ? `${t.hi} ${v.no} saved — waiting for approval` : `${t.hi} ${v.no} saved ✓`);
+  if (F && F.rec) { F = null; return v; } // recurring bills: the caller records the period
   if (F && F.pos) { F = null; cmpCashNotice(v); return v; } // POS: the counter screen prints and starts a fresh bill
   F = null; replaceTo('v/' + v.id); cmpCashNotice(v);
 }
@@ -6857,6 +6868,311 @@ async function mcSave(on, amt) {
   S.settings.mc = { on: !!on, amt: amt || 50000 }; await saveSettings(); toast(on ? `Approval on — above ${inr(amt)} ✓` : 'Approval switched off'); if (parseHash().parts[0] === 'settings') render();
 }
 
+/* ================= Recurring bills (G2a) =================
+   Templates in settings.recur (synced with settings, no rules change): { id, name, partyId, lines [sale lines], freq w|m|q|h|y, dom 1-28 | 'L' (last day),
+   start, endKind none|date|count, end, count, narr ({month} {year} {period}), mode draft|save, wa, paused, from (resume date), gen { 'YYYY-MM-DD': { st, id, no, at } } }.
+   gen holds every period key already handled (draft / saved / pending / deleted / locked / paused) so a period is never made twice.
+   Drafts (not invoices yet, no number, out of every report) in settings.recDrafts [{ id 'rd_<tpl>_<key>', recId, key, date, v, why, at }].
+   An invoice is always made through saveVoucher (numbering, GST, stock, postings, approvals); its id is 'rv_<tpl>_<key>' so two runs cannot make two invoices. */
+const RT = (k, en) => t('g2.' + k, en);
+const REC_FREQ = { w: ['Weekly', 0], m: ['Monthly', 1], q: ['Quarterly', 3], h: ['Half-yearly', 6], y: ['Yearly', 12] };
+const MON_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const recList = () => (S.settings && Array.isArray(S.settings.recur)) ? S.settings.recur : [];
+const recDrafts = () => (S.settings && Array.isArray(S.settings.recDrafts)) ? S.settings.recDrafts : [];
+const recTpl = id => recList().find(x => x.id === id);
+const recDraft = id => recDrafts().find(x => x.id === id);
+const canRecEdit = () => can('masters') && can('write');
+const canRecRun = () => canV('sale') && can('write') && ROLE() !== 'ca' && ROLE() !== 'viewer';
+const recToday = () => window.REC_TODAY || today();
+let REC_AUTO = false, REC_ASKED = '', REC_BUSY = false;
+function recLastDay(y, m) { return new Date(y, m + 1, 0).getDate(); } // m 0-based
+function recYmd(y, m, d) { return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`; }
+/* every occurrence date of a template from its start up to 'upto' (end date / count respected) */
+function recOcc(tp, upto) {
+  const out = [], st = tp.start; if (!st || !/^\d{4}-\d\d-\d\d$/.test(st)) return out;
+  const endD = tp.endKind === 'date' && tp.end ? tp.end : '', cnt = tp.endKind === 'count' ? Math.max(0, Math.round(num(tp.count))) : 0;
+  const lim = endD && endD < upto ? endD : upto, push = d => { out.push(d); return cnt && out.length >= cnt; };
+  if (tp.freq === 'w') { for (let d = st, i = 0; d <= lim && i < 1000; d = addDays(d, 7), i++) if (push(d)) break; return out; }
+  const step = (REC_FREQ[tp.freq] || REC_FREQ.m)[1], y0 = +st.slice(0, 4), m0 = +st.slice(5, 7) - 1;
+  for (let k = 0; k < 600; k++) {
+    const mm = m0 + k * step, y = y0 + Math.floor(mm / 12), m = ((mm % 12) + 12) % 12, ld = recLastDay(y, m);
+    const d = recYmd(y, m, tp.dom === 'L' ? ld : Math.min(Math.max(1, Math.round(num(tp.dom)) || 1), ld));
+    if (d < st) continue; if (d > lim) break; if (push(d)) break;
+  }
+  return out;
+}
+function recPeriod(tp, key) {
+  if (tp.freq === 'w') return `${fd(key)} – ${fd(addDays(key, 6))}`;
+  const step = (REC_FREQ[tp.freq] || REC_FREQ.m)[1], y = +key.slice(0, 4), m = +key.slice(5, 7) - 1;
+  if (step === 1) return `${MON[m]} ${y}`;
+  const e = m + step - 1, ey = y + Math.floor(e / 12), em = e % 12;
+  return ey === y ? `${MON[m]}–${MON[em]} ${y}` : `${MON[m]} ${y} – ${MON[em]} ${ey}`;
+}
+function recNarr(tp, key) { const m = +key.slice(5, 7) - 1; return String(tp.narr || '').replace(/\{month\}/g, MON_FULL[m]).replace(/\{year\}/g, key.slice(0, 4)).replace(/\{period\}/g, recPeriod(tp, key)); }
+function recFreqTxt(tp) {
+  const f = RT('f.' + (tp.freq || 'm'), (REC_FREQ[tp.freq] || REC_FREQ.m)[0]);
+  return tp.freq === 'w' ? f : `${f} · ${tp.dom === 'L' ? RT('lastDay', 'Last day') : RT('day', 'Day') + ' ' + num(tp.dom)}`;
+}
+/* invoice built from a template for one period (no number yet) */
+function recBuild(tp, key) {
+  const c = co();
+  const v = { id: 'rv_' + tp.id + '_' + key, type: 'sale', date: key, partyId: tp.partyId, walkName: '', lines: clone(tp.lines || []).map(l => { ['taxable', 'tax', 'cessAmt', 'amount', 'c', 's', 'i', 'lid', 'batch', 'mfg', 'exp'].forEach(k => delete l[k]); return l; }),
+    notes: recNarr(tp, key), paid: 0, mode: 'Cash', taxMode: c.taxMode || 'regular', expLut: !!c.lut, recId: tp.id, recKey: key };
+  if (gdMulti()) v.lines.forEach(l => { if (!l.svc && !l.godown) l.godown = 'main'; });
+  calcVoucher(v); return v;
+}
+function recNext(tp) {
+  const far = addDays(recToday(), 4000), all = recOcc(tp, far), g = tp.gen || {};
+  return all.find(d => !g[d] && (!tp.from || d >= tp.from)) || '';
+}
+function recStatus(tp) { if (tp.paused) return ['paused', RT('st.paused', 'Paused'), 'w']; if (!recNext(tp)) return ['ended', RT('st.ended', 'Ended'), 'x']; return ['active', RT('st.active', 'Active'), 'g']; }
+function recAmt(tp) { try { return recBuild(tp, tp.start || recToday()).total; } catch (e) { return 0; } }
+/* save one built invoice through the normal sales path; returns the saved voucher or null (reason in REC_ASKED) */
+async function recSaveInv(v, auto) {
+  const keepF = F && !F.rec ? F : null; // a form the user has open stays as it is
+  F = { route: location.hash, v, isNew: true, rec: true, open: {} };
+  REC_AUTO = !!auto; REC_ASKED = '';
+  let saved = null;
+  try { saved = await saveVoucher(); } catch (e) { console.warn(e); if (!REC_ASKED) REC_ASKED = String(e && e.message || ''); }
+  finally { REC_AUTO = false; F = keepF; }
+  return saved && saved.id ? saved : null;
+}
+function recGenSt(saved) { return saved.appr === 'pending' ? 'pending' : 'saved'; }
+/* create every occurrence due up to today that is not handled yet. Returns counts. */
+async function recRun(manual) {
+  if (!canRecRun()) { if (manual) denyToast(); return null; }
+  if (REC_BUSY) return null; REC_BUSY = true;
+  const R = { drafts: 0, saved: 0, pending: 0, locked: 0, review: 0, made: [] };
+  try {
+    const upto = recToday(); let dirtyS = false;
+    S.settings.recur = recList(); S.settings.recDrafts = recDrafts();
+    for (const tp of [...S.settings.recur].sort((a, b) => String(a.start).localeCompare(String(b.start)))) {
+      if (tp.paused) continue;
+      tp.gen = tp.gen || {};
+      for (const key of recOcc(tp, upto)) {
+        if (tp.gen[key] || (tp.from && key < tp.from)) continue;
+        const vid = 'rv_' + tp.id + '_' + key, did = 'rd_' + tp.id + '_' + key;
+        const ex = vch(vid); if (ex) { tp.gen[key] = { st: recGenSt(ex), id: ex.id, no: ex.no, at: Date.now() }; dirtyS = true; continue; }
+        if (recDraft(did)) { tp.gen[key] = { st: 'draft', id: did, at: Date.now() }; dirtyS = true; continue; }
+        if (lockErr({ date: key })) { tp.gen[key] = { st: 'locked', at: Date.now() }; R.locked++; dirtyS = true; continue; }
+        if (!party(tp.partyId) || !(tp.lines || []).length) continue;
+        const v = recBuild(tp, key);
+        if (tp.mode === 'save') {
+          v.no = nextNo('sale', v.date);
+          tp.gen[key] = { st: 'saving', at: Date.now() }; // keep the key while the invoice saves (saveVoucher saves settings for the number)
+          const saved = await recSaveInv(v, true);
+          if (saved) { tp.gen[key] = { st: recGenSt(saved), id: saved.id, no: saved.no, at: Date.now() }; R[recGenSt(saved) === 'pending' ? 'pending' : 'saved']++; R.made.push(saved.id); dirtyS = true; continue; }
+          const why = String(REC_ASKED || '').replace(/<br\s*\/?>/g, ' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').replace(/\s*(Save anyway|Sell it anyway)\?.*$/, '').trim() || RT('whyAuto', 'Could not be saved automatically');
+          const dv = recBuild(tp, key);
+          S.settings.recDrafts.push({ id: did, recId: tp.id, key, date: key, v: dv, why: why.slice(0, 300), at: Date.now() });
+          tp.gen[key] = { st: 'draft', id: did, at: Date.now() }; R.review++; R.drafts++; dirtyS = true; continue;
+        }
+        S.settings.recDrafts.push({ id: did, recId: tp.id, key, date: key, v, at: Date.now() });
+        tp.gen[key] = { st: 'draft', id: did, at: Date.now() }; R.drafts++; dirtyS = true;
+      }
+    }
+    if (dirtyS) { await saveSettings(); dirty(); }
+    if (R.drafts || R.saved || R.pending || R.locked) await audLog('Run', 'settings', null, `Recurring bills run${manual ? ' (Run now)' : ' (app open)'}: ${R.drafts} draft(s), ${R.saved} invoice(s) saved, ${R.pending} waiting for approval, ${R.locked} skipped (books locked)`, 'Recurring bill', 'Recurring bills');
+  } finally { REC_BUSY = false; }
+  return R;
+}
+async function recAuto() {
+  if (!S.settings || !S.settings.setupDone || !recList().length || !canRecRun()) return;
+  if (clOn() && !(CL.cfg && CL.cfg.inited)) return; // wait for the first cloud sync so another phone's drafts are seen
+  const R = await recRun(false); if (!R) return;
+  if (R.drafts || R.saved || R.pending) { toast(recRunMsg(R)); const a = parseHash().parts[0]; if (a === 'home' || a === 'recurring') render(); }
+}
+function recRunMsg(R) {
+  const p = [];
+  if (R.drafts) p.push(RT('m.drafts', '{0} draft(s) to review').replace('{0}', R.drafts));
+  if (R.saved) p.push(RT('m.saved', '{0} invoice(s) saved').replace('{0}', R.saved));
+  if (R.pending) p.push(RT('m.pending', '{0} waiting for approval').replace('{0}', R.pending));
+  if (R.locked) p.push(RT('m.locked', '{0} skipped (books locked)').replace('{0}', R.locked));
+  return p.length ? RT('m.head', 'Recurring bills') + ': ' + p.join(' · ') : RT('m.none', 'Nothing due — all recurring bills are up to date');
+}
+async function recRunNow() {
+  const R = await recRun(true); if (!R) return;
+  toast(recRunMsg(R)); if (parseHash().parts[0] === 'recurring') render();
+  if (R.made.length) recMadeSheet(R.made);
+}
+function recMadeSheet(ids) {
+  const L = ids.map(vch).filter(Boolean);
+  sheet(RT('made', 'Invoices saved'), `<div class="list" id="recMade">${L.map(v => `<div class="row" data-noi18n><div class="m" onclick="closeOv();go('v/${v.id}')" style="cursor:pointer"><div class="t">${esc(v.no)} · ${esc(vParty(v))}</div><div class="s">${fd(v.date)} · ${inr(v.total)}</div></div><button class="btn ghost sm recWa" data-id="${v.id}">${RT('wa', 'WhatsApp')}</button></div>`).join('')}</div>`);
+  $$('#recMade .recWa').forEach(b => b.onclick = () => shareV(b.dataset.id));
+}
+/* drafts: approve (save as invoice), edit (normal sales form), delete */
+async function recDraftDone(rdId, saved) {
+  const d = recDraft(rdId); if (!d) return;
+  S.settings.recDrafts = recDrafts().filter(x => x.id !== rdId);
+  const tp = recTpl(d.recId); if (tp) { tp.gen = tp.gen || {}; tp.gen[d.key] = { st: recGenSt(saved), id: saved.id, no: saved.no, at: Date.now() }; }
+  await saveSettings(); dirty();
+}
+async function recApprove(rdId) {
+  if (!canRecRun()) return denyToast();
+  const d = recDraft(rdId); if (!d) return toast(RT('noDraft', 'Draft not found'));
+  const v = clone(d.v); v.id = 'rv_' + d.recId + '_' + d.key; if (vch(v.id)) { await recDraftDone(rdId, vch(v.id)); return render(); }
+  calcVoucher(v); v.no = nextNo('sale', v.date);
+  const saved = await recSaveInv(v, false); if (!saved) { render(); return null; }
+  await recDraftDone(rdId, saved);
+  const tp = recTpl(d.recId), p = party(saved.partyId);
+  if (parseHash().parts[0] === 'recurring' || parseHash().parts[0] === 'home') render();
+  if (tp && tp.wa && p && p.phone) setTimeout(() => shareV(saved.id), 300);
+  return saved;
+}
+function recEditDraft(rdId) { if (!canRecRun()) return denyToast(); go('new/sale?rd=' + encodeURIComponent(rdId)); }
+async function recDelDraft(rdId, sure) {
+  if (!canRecEdit()) return denyToast();
+  const d = recDraft(rdId); if (!d) return;
+  if (!sure && !(await ask(RT('delDraftQ', 'Delete this draft? This period will not be billed again.'), { ok: RT('delete', 'Delete'), danger: true }))) return;
+  S.settings.recDrafts = recDrafts().filter(x => x.id !== rdId);
+  const tp = recTpl(d.recId); if (tp) { tp.gen = tp.gen || {}; tp.gen[d.key] = { st: 'deleted', at: Date.now() }; }
+  await saveSettings(); dirty();
+  await audLog('Delete draft', 'settings', null, `Recurring draft for ${tp ? recName(tp) : '?'} dated ${fd(d.key)} deleted (${inr(d.v.total)})`, 'Recurring bill', tp ? recName(tp) : 'Recurring bill');
+  toast(RT('draftDel', 'Draft deleted')); render();
+}
+const recName = tp => tp.name || ((party(tp.partyId) || {}).name || '?');
+/* template save / pause / delete */
+function recCheck(d) {
+  if (!party(d.partyId)) return RT('e.party', 'Select a party');
+  if (!(d.lines || []).some(l => num(l.qty) > 0 && item(l.itemId))) return RT('e.lines', 'Add at least one item or service line');
+  if (!REC_FREQ[d.freq]) return RT('e.freq', 'Select how often');
+  if (d.freq !== 'w' && d.dom !== 'L' && !(num(d.dom) >= 1 && num(d.dom) <= 28)) return RT('e.dom', 'Day of month must be 1–28 or Last day');
+  if (!/^\d{4}-\d\d-\d\d$/.test(d.start || '')) return RT('e.start', 'Select the start date');
+  if (d.endKind === 'date' && !(d.end >= d.start)) return RT('e.end', 'End date must be on or after the start date');
+  if (d.endKind === 'count' && !(Math.round(num(d.count)) >= 1 && Math.round(num(d.count)) <= 999)) return RT('e.count', 'Number of invoices must be 1–999');
+  return '';
+}
+async function recSave(d) {
+  if (!canRecEdit()) { denyToast(); return RT('e.role', 'Not allowed for your role'); }
+  const er = recCheck(d); if (er) return er;
+  const old = d.id ? recTpl(d.id) : null;
+  const rec = { ...(old || { id: 'rc' + uid(), gen: {}, createdAt: Date.now() }), name: String(d.name || '').trim().slice(0, 60), partyId: d.partyId,
+    lines: d.lines.filter(l => num(l.qty) > 0 && item(l.itemId)).map(l => { const it = item(l.itemId); return { itemId: it.id, name: it.name, hsn: it.hsn || '', unit: it.unit, qty: r2(num(l.qty)), rate: r2(num(l.rate)), disc: r2(num(l.disc)), gst: num(l.gst !== undefined && l.gst !== '' ? l.gst : it.gst), cess: num(it.cess), svc: it.type === 'service' }; }),
+    freq: d.freq, dom: d.freq === 'w' ? '' : (d.dom === 'L' ? 'L' : Math.round(num(d.dom))), start: d.start, endKind: ['date', 'count'].includes(d.endKind) ? d.endKind : 'none',
+    end: d.endKind === 'date' ? d.end : '', count: d.endKind === 'count' ? Math.round(num(d.count)) : 0, narr: String(d.narr || '').slice(0, 500), mode: d.mode === 'save' ? 'save' : 'draft', wa: !!d.wa, paused: old ? !!old.paused : false };
+  S.settings.recur = old ? recList().map(x => x.id === rec.id ? rec : x) : [...recList(), rec];
+  await saveSettings(); dirty();
+  await audLog(old ? 'Edit' : 'Create', 'settings', null, `${recName(rec)} · ${REC_FREQ[rec.freq][0]}${rec.freq === 'w' ? '' : ' day ' + (rec.dom === 'L' ? 'last' : rec.dom)} from ${fd(rec.start)} · ${rec.lines.map(l => `${l.name} ${l.qty} × ${l.rate}`).join(', ')} · ${rec.mode === 'save' ? 'create and save invoice' : 'create draft'}`, 'Recurring bill', recName(rec));
+  return rec;
+}
+async function recPause(id, on) {
+  if (!canRecEdit()) return denyToast();
+  const tp = recTpl(id); if (!tp) return;
+  tp.gen = tp.gen || {};
+  if (on) { tp.paused = true; tp.pausedAt = recToday(); }
+  else { // periods that fell due while paused are not billed later
+    const now = recToday(); recOcc(tp, addDays(now, -1)).forEach(k => { if (!tp.gen[k] && (!tp.from || k >= tp.from)) tp.gen[k] = { st: 'paused', at: Date.now() }; });
+    tp.paused = false; tp.from = now; delete tp.pausedAt;
+  }
+  await saveSettings(); dirty();
+  await audLog(on ? 'Pause' : 'Resume', 'settings', null, `${recName(tp)} ${on ? 'paused' : 'resumed'} on ${fd(recToday())}`, 'Recurring bill', recName(tp));
+  toast(on ? RT('paused', 'Paused') : RT('resumed', 'Resumed') + ' ✓'); render();
+}
+async function recDel(id) {
+  if (!canRecEdit()) return denyToast();
+  const tp = recTpl(id); if (!tp) return;
+  if (!(await ask(RT('delQ', 'Delete this recurring bill? Invoices already made stay; its drafts are deleted.'), { ok: RT('delete', 'Delete'), danger: true }))) return;
+  S.settings.recur = recList().filter(x => x.id !== id); S.settings.recDrafts = recDrafts().filter(x => x.recId !== id);
+  await saveSettings(); dirty();
+  await audLog('Delete', 'settings', null, `${recName(tp)} deleted`, 'Recurring bill', recName(tp));
+  toast(RT('deleted', 'Recurring bill deleted')); go('recurring');
+}
+function recHomeCard() {
+  const n = recDrafts().length; if (!n || ROLE() === 'ca') return '';
+  return `<div class="card" id="recBadge" onclick="go('recurring')" style="cursor:pointer;border-left:4px solid #6366f1;display:flex;align-items:center;gap:8px">🔁 <div style="flex:1"><b>${RT('due', 'Recurring due')}: <span id="recCount">${n}</span></b><div class="mu" style="font-size:12.5px">${RT('dueSub', 'Drafts waiting — tap to review and save')}</div></div></div>`;
+}
+/* ---------- screens ---------- */
+function vRecurring(b, c) {
+  if (b === 'new' || c === 'edit') return vRecForm(b === 'new' ? null : recTpl(b));
+  if (b) return vRecOne(b);
+  const ed = canRecEdit(), run = canRecRun(), D = [...recDrafts()].sort((x, y) => x.date.localeCompare(y.date)), L = recList();
+  hdr(RT('title', 'Recurring bills'), { back: true });
+  $('#main').innerHTML = `<div class="card" style="font-size:13px">${RT('intro', 'Bills that repeat — rent, AMC, monthly supply. Due bills are made when the app opens (or tap Run now): as drafts to review, or saved straight as invoices.')}</div>
+  ${ed || run ? `<div class="btns">${ed ? `<button class="btn" id="recNew" onclick="go('recurring/new')">+ ${RT('new', 'New recurring bill')}</button>` : ''}${run ? `<button class="btn sec" id="recRunBtn" onclick="recRunNow()">▶ ${RT('run', 'Run now')}</button>` : ''}</div>` : ''}
+  <div class="sect">${RT('drafts', 'Drafts to review')} (${D.length})</div>
+  <div class="list" id="recDrafts">${D.length ? D.map(d => { const tp = recTpl(d.recId) || {}; return `<div class="card recD" data-id="${esc(d.id)}" style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;gap:8px"><div><b data-noi18n>${esc(recName(tp))}</b><div class="mu" style="font-size:12.5px">${fd(d.date)} · <span data-noi18n>${esc(d.v.notes || '')}</span></div>${d.why ? `<div class="warnbox" style="font-size:12px;margin-top:4px">${RT('review', 'Needs review')}: <span data-noi18n>${esc(d.why)}</span></div>` : ''}</div><b class="recAmt">${inr(d.v.total)}</b></div>
+    ${run ? `<div class="btns" style="margin-top:8px"><button class="btn ok sm recAp" onclick="recApprove('${esc(d.id)}')">✓ ${RT('approve', 'Approve & save')}</button><button class="btn ghost sm recEd" onclick="recEditDraft('${esc(d.id)}')">✎ ${RT('edit', 'Edit')}</button>${ed ? `<button class="btn dan sm recDl" onclick="recDelDraft('${esc(d.id)}')">${RT('delete', 'Delete')}</button>` : ''}</div>` : ''}</div>`; }).join('') : `<div class="mu" style="padding:6px 4px 10px">${RT('noDrafts', 'No drafts waiting')}</div>`}</div>
+  <div class="sect">${RT('tpls', 'Recurring bills')} (${L.length})</div>
+  <div class="list" id="recList">${L.length ? L.map(tp => { const s = recStatus(tp), nx = recNext(tp); return `<div class="row recT" data-id="${esc(tp.id)}" onclick="go('recurring/${esc(tp.id)}')" style="cursor:pointer"><div class="av">🔁</div><div class="m"><div class="t" data-noi18n>${esc(recName(tp))}</div><div class="s">${recFreqTxt(tp)} · ${tp.mode === 'save' ? RT('modeSaveS', 'auto-save') : RT('modeDraftS', 'draft')} · <span class="recNx">${nx && !tp.paused ? RT('next', 'Next') + ' ' + fd(nx) : ''}</span></div></div><div style="text-align:right"><div class="a">${inr(recAmt(tp))}</div><span class="tag ${s[2]} recSt">${s[1]}</span></div></div>`; }).join('') : emptyBox('🔁', RT('none', 'No recurring bills yet'), `<p class="mu">${RT('noneSub', 'Make one for rent, AMC or a fixed monthly supply.')}</p>`)}</div>`;
+}
+function vRecOne(id) {
+  const tp = recTpl(id); if (!tp) return go('recurring');
+  const ed = canRecEdit(), s = recStatus(tp), nx = recNext(tp), g = tp.gen || {}, p = party(tp.partyId);
+  hdr(recName(tp), { back: true });
+  const H = Object.keys(g).sort().reverse();
+  const stTxt = { draft: RT('h.draft', 'Draft'), saved: RT('h.saved', 'Saved'), pending: RT('h.pending', 'Waiting for approval'), deleted: RT('h.deleted', 'Draft deleted'), locked: RT('h.locked', 'Skipped — books locked'), paused: RT('h.paused', 'Skipped — paused'), saving: RT('h.saving', 'Saving') };
+  $('#main').innerHTML = `<div class="card" id="recInfo"><div class="kv"><span>${RT('party', 'Party')}</span><b data-noi18n>${esc(p ? p.name : '?')}</b></div>
+  <div class="kv"><span>${RT('freq', 'Frequency')}</span><b>${recFreqTxt(tp)}</b></div><div class="kv"><span>${RT('start', 'Start date')}</span><b>${fd(tp.start)}</b></div>
+  <div class="kv"><span>${RT('ends', 'Ends')}</span><b>${tp.endKind === 'date' ? fd(tp.end) : tp.endKind === 'count' ? RT('afterN', 'After {0} invoices').replace('{0}', tp.count) : RT('never', 'Never')}</b></div>
+  <div class="kv"><span>${RT('mode', 'When due')}</span><b>${tp.mode === 'save' ? RT('modeSave', 'Create and save invoice') : RT('modeDraft', 'Create draft for review')}</b></div>
+  <div class="kv"><span>${RT('amount', 'Amount')}</span><b>${inr(recAmt(tp))}</b></div>
+  <div class="kv"><span>${RT('nextDue', 'Next due')}</span><b id="recNextDue">${tp.paused ? RT('st.paused', 'Paused') : nx ? fd(nx) : RT('st.ended', 'Ended')}</b></div>
+  <div class="kv"><span>${RT('status', 'Status')}</span><span class="tag ${s[2]}" id="recStat">${s[1]}</span></div>
+  ${tp.narr ? `<div class="mu" style="font-size:12.5px;margin-top:6px" data-noi18n>${esc(tp.narr)}</div>` : ''}</div>
+  ${ed ? `<div class="btns"><button class="btn ghost" id="recEditB" onclick="go('recurring/${esc(tp.id)}/edit')">✎ ${RT('editT', 'Edit')}</button><button class="btn ${tp.paused ? 'ok' : 'sec'}" id="recPauseB" onclick="recPause('${esc(tp.id)}', ${!tp.paused})">${tp.paused ? '▶ ' + RT('resume', 'Resume') : '⏸ ' + RT('pause', 'Pause')}</button><button class="btn dan" id="recDelB" onclick="recDel('${esc(tp.id)}')">${RT('delete', 'Delete')}</button></div>` : ''}
+  <div class="sect">${RT('history', 'History')}</div>
+  <div class="list" id="recHist">${H.length ? H.map(k => { const x = g[k], v = x.id && (vch(x.id)), dr = x.st === 'draft' && recDraft(x.id);
+    return `<div class="row recH" data-k="${k}"${v ? ` onclick="go('v/${v.id}')" style="cursor:pointer"` : dr ? ` onclick="go('recurring')" style="cursor:pointer"` : ''}><div class="m"><div class="t">${fd(k)}${v ? ` · <span data-noi18n>${esc(v.no)}</span>` : ''}</div><div class="s">${stTxt[x.st] || x.st}${v && v.appr === 'pending' && x.st !== 'pending' ? '' : ''}</div></div>${v ? `<div class="a">${inr(v.total)}</div>` : dr ? `<div class="a">${inr(dr.v.total)}</div>` : ''}</div>`; }).join('') : `<div class="mu" style="padding:6px 4px">${RT('noHist', 'Nothing made yet')}</div>`}</div>`;
+}
+let RECF = null;
+function vRecForm(tp) {
+  if (!canRecEdit()) { denyToast(); return replaceTo('recurring'); }
+  if (!RECF || RECF.id !== (tp ? tp.id : '')) RECF = tp ? { ...clone(tp), lines: clone(tp.lines) } : { id: '', name: '', partyId: '', lines: [], freq: 'm', dom: 1, start: recToday(), endKind: 'none', end: '', count: 12, narr: 'Rent for {month} {year}', mode: 'draft', wa: false };
+  const d = RECF;
+  hdr(tp ? RT('editTitle', 'Edit recurring bill') : RT('new', 'New recurring bill'), { back: true });
+  const custs = S.parties.filter(p => p.kind !== 'supp').sort((a, b) => a.name.localeCompare(b.name));
+  const its = S.items.filter(i => i.type !== 'raw').sort((a, b) => a.name.localeCompare(b.name));
+  const opt = (k, l, cur) => `<option value="${esc(k)}" ${String(k) === String(cur) ? 'selected' : ''}>${esc(l)}</option>`;
+  let prev = null; try { if (party(d.partyId) && d.lines.some(l => item(l.itemId))) prev = recBuild({ ...d, id: 'x' }, d.start || recToday()); } catch (e) { prev = null; }
+  $('#main').innerHTML = `<div class="card">
+   <div class="f"><label>${RT('name', 'Name (optional)')}</label><input id="rc_name" maxlength="60" value="${esc(d.name)}" placeholder="${esc(RT('namePh', 'e.g. Shop rent'))}"></div>
+   <div class="f"><label>${RT('party', 'Party')} *</label><select id="rc_party"><option value="">— ${RT('pick', 'Select')} —</option>${custs.map(p => opt(p.id, p.name, d.partyId)).join('')}</select></div></div>
+  <div class="sect">${RT('lines', 'Items / services')}</div>
+  <div id="rc_lines">${d.lines.map((l, i) => `<div class="card rcL" data-i="${i}" style="margin-bottom:8px"><div class="f"><label>${RT('item', 'Item')}</label><select class="rc_it" data-noi18n>${its.map(x => opt(x.id, x.name + (x.type === 'service' ? ' (service)' : ''), l.itemId)).join('')}</select></div>
+     <div class="f2"><div class="f"><label>${RT('qty', 'Qty')}</label><input class="rc_q" inputmode="decimal" value="${esc(l.qty)}"></div><div class="f"><label>${RT('rate', 'Rate')}</label><input class="rc_r" inputmode="decimal" value="${esc(l.rate)}"></div></div>
+     <div class="f2"><div class="f"><label>${RT('disc', 'Disc %')}</label><input class="rc_d" inputmode="decimal" value="${esc(l.disc || 0)}"></div><div class="f"><label>GST %</label><input class="rc_g" inputmode="decimal" value="${esc(l.gst)}"></div></div>
+     <button class="btn ghost sm rc_rm">✕ ${RT('remove', 'Remove')}</button></div>`).join('')}</div>
+  <div class="btns"><button class="btn sec sm" id="rc_addIt">+ ${RT('addItem', 'Add item')}</button><button class="btn sec sm" id="rc_addSvc">+ ${RT('addSvc', 'Service line (rent, AMC …)')}</button></div>
+  <div class="card">
+   <div class="f2"><div class="f"><label>${RT('freq', 'Frequency')}</label><select id="rc_freq">${Object.entries(REC_FREQ).map(([k, x]) => opt(k, RT('f.' + k, x[0]), d.freq)).join('')}</select></div>
+   <div class="f" id="rc_domBox" style="display:${d.freq === 'w' ? 'none' : 'block'}"><label>${RT('dom', 'Day of month')}</label><select id="rc_dom">${Array.from({ length: 28 }, (_, i) => opt(i + 1, String(i + 1), d.dom)).join('')}${opt('L', RT('lastDay', 'Last day'), d.dom)}</select></div></div>
+   <div class="f"><label>${RT('start', 'Start date')} *</label><input id="rc_start" type="date" value="${esc(d.start)}"></div>
+   <div class="f"><label>${RT('ends', 'Ends')}</label><select id="rc_endKind">${opt('none', RT('never', 'Never'), d.endKind)}${opt('date', RT('onDate', 'On a date'), d.endKind)}${opt('count', RT('afterCount', 'After a number of invoices'), d.endKind)}</select></div>
+   <div class="f" id="rc_endBox" style="display:${d.endKind === 'date' ? 'block' : 'none'}"><label>${RT('endDate', 'End date')}</label><input id="rc_end" type="date" value="${esc(d.end)}"></div>
+   <div class="f" id="rc_cntBox" style="display:${d.endKind === 'count' ? 'block' : 'none'}"><label>${RT('count', 'Number of invoices')}</label><input id="rc_count" inputmode="numeric" value="${esc(d.count || '')}"></div>
+   <div class="f"><label>${RT('narr', 'Narration (printed on the bill)')}</label><textarea id="rc_narr" maxlength="500">${esc(d.narr)}</textarea><div class="mu" style="font-size:12px">${RT('narrHelp', 'You can use {month}, {year} and {period} — filled for each bill.')}</div></div>
+   <div class="f"><label>${RT('mode', 'When due')}</label><select id="rc_mode">${opt('draft', RT('modeDraft', 'Create draft for review'), d.mode)}${opt('save', RT('modeSave', 'Create and save invoice'), d.mode)}</select></div>
+   <label class="ck"><input type="checkbox" id="rc_wa" ${d.wa ? 'checked' : ''}> <span>${RT('waOpt', 'Open WhatsApp share after saving')}</span></label></div>
+  ${prev ? `<div class="card" id="rc_prev"><div class="kv"><span>${RT('first', 'First bill')}</span><b>${fd((recOcc({ ...d }, addDays(d.start, 400))[0]) || d.start)}</b></div><div class="kv"><span>${RT('amount', 'Amount')}</span><b id="rc_amt">${inr(prev.total)}</b></div><div class="mu" style="font-size:12.5px" data-noi18n>${esc(recNarr(d, d.start))}</div></div>` : ''}
+  <div class="btns"><button class="btn full" id="rc_save">${RT('saveT', 'Save recurring bill')}</button></div>`;
+  const read = () => {
+    d.name = $('#rc_name').value; d.partyId = $('#rc_party').value; d.freq = $('#rc_freq').value; d.dom = $('#rc_dom').value === 'L' ? 'L' : num($('#rc_dom').value);
+    d.start = $('#rc_start').value; d.endKind = $('#rc_endKind').value; d.end = $('#rc_end').value; d.count = $('#rc_count').value; d.narr = $('#rc_narr').value; d.mode = $('#rc_mode').value; d.wa = $('#rc_wa').checked;
+    $$('#rc_lines .rcL').forEach(el => { const l = d.lines[+el.dataset.i]; if (!l) return; l.itemId = $('.rc_it', el).value; l.qty = $('.rc_q', el).value; l.rate = $('.rc_r', el).value; l.disc = $('.rc_d', el).value; l.gst = $('.rc_g', el).value; });
+  };
+  const redraw = () => { read(); vRecForm(tp); };
+  ['#rc_party', '#rc_freq', '#rc_endKind', '#rc_start', '#rc_dom'].forEach(s => $(s).onchange = redraw);
+  $$('#rc_lines .rc_it').forEach(s => s.onchange = () => { read(); const el = s.closest('.rcL'), l = d.lines[+el.dataset.i], it = item(s.value); if (it) { l.rate = num(it.saleRate); l.gst = num(it.gst); } vRecForm(tp); });
+  $$('#rc_lines .rc_q, #rc_lines .rc_r, #rc_lines .rc_d, #rc_lines .rc_g').forEach(x => x.onchange = redraw);
+  $$('#rc_lines .rc_rm').forEach(x => x.onclick = () => { read(); d.lines.splice(+x.closest('.rcL').dataset.i, 1); vRecForm(tp); });
+  $('#rc_addIt').onclick = () => { read(); const it = its[0]; if (!it) return toast(RT('noItems', 'Add an item first')); d.lines.push({ itemId: it.id, qty: 1, rate: num(it.saleRate), disc: 0, gst: num(it.gst) }); vRecForm(tp); };
+  $('#rc_addSvc').onclick = () => { read(); recSvcSheet(tp); };
+  $('#rc_save').onclick = async () => { read(); const r = await recSave(d); if (typeof r === 'string') return toast(r); RECF = null; toast(RT('savedT', 'Recurring bill saved') + ' ✓'); replaceTo('recurring/' + r.id); };
+}
+/* service line: description + SAC + amount + GST → a service item (made once, reused by name) */
+function recSvcSheet(tp) {
+  sheet(RT('addSvc', 'Service line (rent, AMC …)'), `<div class="f"><label>${RT('svcName', 'Description')}</label><input id="rs_name" maxlength="80" placeholder="${esc(RT('svcPh', 'e.g. Shop rent'))}"></div>
+   <div class="f2"><div class="f"><label>SAC</label><input id="rs_sac" inputmode="numeric" maxlength="8" placeholder="997212"></div><div class="f"><label>GST %</label><select id="rs_gst">${[0, 5, 12, 18, 28].map(g => `<option value="${g}" ${g === 18 ? 'selected' : ''}>${g}</option>`).join('')}</select></div></div>
+   <div class="f"><label>${RT('rate', 'Rate')}</label><input id="rs_rate" inputmode="decimal"></div>`, `<button class="btn full" id="rs_add">${RT('add', 'Add')}</button>`);
+  $('#rs_add').onclick = async () => {
+    const n = $('#rs_name').value.trim().replace(/\s+/g, ' '), sac = $('#rs_sac').value.trim(), g = num($('#rs_gst').value), r = r2(num($('#rs_rate').value));
+    if (!n) return toast(RT('e.svc', 'Enter the description')); if (sac && !/^\d{4,8}$/.test(sac)) return toast(RT('e.sac', 'SAC must be 4–8 digits')); if (!(r > 0)) return toast(RT('e.rate', 'Enter the rate'));
+    let it = S.items.find(x => x.type === 'service' && x.name.toLowerCase() === n.toLowerCase());
+    if (!it) { it = { id: uid(), name: n, hsn: sac, unit: 'nos', gst: g, cess: 0, type: 'service', saleRate: r, purchaseRate: 0, openStock: 0, lowStock: 0, category: '' }; try { await saveRec('items', it); } catch (e) { return; } }
+    closeOv(); RECF.lines.push({ itemId: it.id, qty: 1, rate: r, disc: 0, gst: g }); vRecForm(tp);
+  };
+}
+
 /* ---- Late fee & interest calculator ----
    Editable rule table, checked 13 Nov 2026 against the sources shown. Owners can override any figure in the app (settings.lateRules).
    Income-tax Act 2025 numbers, old 1961 Act numbers in brackets. Estimate — confirm with a CA. */
@@ -7613,6 +7929,7 @@ function routeAllowed(a, b) {
     case 'loan': return b === 'new' ? can('masters') : can('reports');
     case 'payroll': case 'emp': case 'payslip': return canPay();
     case 'pos': return canV('sale');
+    case 'recurring': return b !== 'new' || canRecEdit();
     case 'queries': return can('query');
     default: return true;
   }
@@ -7817,7 +8134,7 @@ async function clAttach() {
       sub(r, 'child_added', s => applyRemote(col, s.key, s.val()), onErr);
       sub(r, 'child_changed', s => applyRemote(col, s.key, s.val()), onErr);
     }
-    CL.attached = c.cid; if (c.role === 'ca') caSynced(c.cid); clFlush();
+    CL.attached = c.cid; if (c.role === 'ca') caSynced(c.cid); clFlush(); setTimeout(() => recAuto(), 2500);
   } finally { ATTACHING = false; clStatus(); }
 }
 async function createCompany() {
@@ -8176,7 +8493,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) HIDDE
   trackNav();
   if (S.settings.pin) lockScreen('unlock');
   render();
-  setTimeout(() => { wkNotify(); }, 1500);
+  setTimeout(() => { wkNotify(); recAuto(); }, 1500);
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('./sw.js').catch(() => { });
 })();
 
