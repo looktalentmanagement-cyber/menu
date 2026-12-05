@@ -387,11 +387,11 @@ async function audLog(act, store, rec, ch, rt, ref) {
 // settings diff grouped: ledgers / opening balances / period lock / other settings
 async function audSettings() {
   const prev = AUD.snap || {}, cur = S.settings; AUD.snap = clone(cur);
-  const grp = k => /^boms/.test(k) ? 'BOM' : /^(recur|recDrafts)\b/.test(k) ? 'Recurring' : /^budgets/.test(k) ? 'Budget' : /^loans/.test(k) ? 'Loan' : /^(ledgers|expCats)/.test(k) ? 'Ledger' : /^(accOpen|company\.openCash)/.test(k) ? 'Opening balance' : /^(lockDate|gstFiled)/.test(k) ? 'Period lock' : 'Settings';
+  const grp = k => /^boms/.test(k) ? 'BOM' : /^jobs\b/.test(k) ? 'Job card' : /^(recur|recDrafts)\b/.test(k) ? 'Recurring' : /^budgets/.test(k) ? 'Budget' : /^loans/.test(k) ? 'Loan' : /^(ledgers|expCats)/.test(k) ? 'Ledger' : /^(accOpen|company\.openCash)/.test(k) ? 'Opening balance' : /^(lockDate|gstFiled)/.test(k) ? 'Period lock' : 'Settings';
   const A = audFlat(prev, '', {}), B = audFlat(cur, '', {}), G = {};
   for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) { const g = grp(k); (G[g] = G[g] || [{}, {}]); const ub = o => (o && typeof o === 'object' && !Array.isArray(o) && 'big' in o) ? (o.big || '') : o; if (k in A) setPath(G[g][0], k, ub(A[k])); if (k in B) setPath(G[g][1], k, ub(B[k])); }
   for (const [g, [x, y]] of Object.entries(G)) {
-    if (g === 'BOM' || g === 'Recurring') continue; // BOM / recurring-bill changes are logged by their own screens
+    if (g === 'BOM' || g === 'Recurring' || g === 'Job card') continue; // BOM / recurring-bill changes are logged by their own screens
     const d = audDiff(x, y); if (!d) continue;
     let act = 'Edit', ref = g === 'Settings' ? 'Business settings' : g;
     if (g === 'Period lock') { const o = prev.lockDate || '', n = cur.lockDate || ''; act = o === n ? 'GST filed mark' : (!n || (o && n < o)) ? 'Unlock' : 'Lock'; ref = n ? 'Books locked up to ' + fd(n) : 'Books unlocked'; }
@@ -832,7 +832,7 @@ function batchLbl(b) { return b ? b : NOBATCH; }
 function expTxt(o) { return o && o.exp ? 'Exp ' + fd(o.exp) : ''; }
 function vAmount(v) { return v.type === 'stx' ? 0 : num(v.lines ? v.total : v.type === 'prod' ? 0 : v.amount); }
 function stxQty(v) { return (v.lines || []).reduce((s, l) => s + num(l.qty), 0); }
-function vParty(v) { if (v.entries) return v.entries.map(e => accName(e.a)).slice(0, 2).join(' / '); if (v.type === 'stx') return `${gdName(v.from)} → ${gdName(v.to)}`; const p = v.partyId && party(v.partyId); return p ? p.name : (v.type === 'exp' ? (v.category || 'Expense') : v.type === 'prod' ? ((item(v.outItem) || {}).name || '') : (v.lines ? (v.walkName || 'Walk-in / Cash') : '')); }
+function vParty(v) { if (v.entries) return v.entries.map(e => accName(e.a)).slice(0, 2).join(' / '); if (v.type === 'stx') return `${gdName(v.from)} → ${gdName(v.to)}`; const p = v.partyId && party(v.partyId); return p ? p.name : (v.type === 'exp' ? (v.category || 'Expense') : v.type === 'prod' ? (v.jobId ? 'Job card ' + (v.no || '') : ((item(v.outItem) || {}).name || '')) : (v.lines ? (v.walkName || 'Walk-in / Cash') : '')); }
 
 /* Line + total calc (GST aware) */
 function vPos(v) { const p = v.partyId && party(v.partyId); if (!SALES_SIDE(v.type)) return (p && p.state) || co().state; return v.pos || (p && p.state) || co().state; }
@@ -959,16 +959,19 @@ Object.assign(I18N_EN, I18N_EN_G1); ['hi', 'mr', 'gu'].forEach(L => Object.assig
 const I18N_EN_G2 = {"g2.lastDay": "Last day", "g2.day": "Day", "g2.st.paused": "Paused", "g2.st.ended": "Ended", "g2.st.active": "Active", "g2.whyAuto": "Could not be saved automatically", "g2.m.drafts": "{0} draft(s) to review", "g2.m.saved": "{0} invoice(s) saved", "g2.m.pending": "{0} waiting for approval", "g2.m.locked": "{0} skipped (books locked)", "g2.m.head": "Recurring bills", "g2.m.none": "Nothing due — all recurring bills are up to date", "g2.made": "Invoices saved", "g2.wa": "WhatsApp", "g2.noDraft": "Draft not found", "g2.delDraftQ": "Delete this draft? This period will not be billed again.", "g2.delete": "Delete", "g2.draftDel": "Draft deleted", "g2.e.party": "Select a party", "g2.e.lines": "Add at least one item or service line", "g2.e.freq": "Select how often", "g2.e.dom": "Day of month must be 1–28 or Last day", "g2.e.start": "Select the start date", "g2.e.end": "End date must be on or after the start date", "g2.e.count": "Number of invoices must be 1–999", "g2.e.role": "Not allowed for your role", "g2.paused": "Paused", "g2.resumed": "Resumed", "g2.delQ": "Delete this recurring bill? Invoices already made stay; its drafts are deleted.", "g2.deleted": "Recurring bill deleted", "g2.due": "Recurring due", "g2.dueSub": "Drafts waiting — tap to review and save", "g2.title": "Recurring bills", "g2.intro": "Bills that repeat — rent, AMC, monthly supply. Due bills are made when the app opens (or tap Run now): as drafts to review, or saved straight as invoices.", "g2.new": "New recurring bill", "g2.run": "Run now", "g2.drafts": "Drafts to review", "g2.review": "Needs review", "g2.approve": "Approve & save", "g2.edit": "Edit", "g2.noDrafts": "No drafts waiting", "g2.tpls": "Recurring bills", "g2.modeSaveS": "auto-save", "g2.modeDraftS": "draft", "g2.next": "Next", "g2.none": "No recurring bills yet", "g2.noneSub": "Make one for rent, AMC or a fixed monthly supply.", "g2.h.draft": "Draft", "g2.h.saved": "Saved", "g2.h.pending": "Waiting for approval", "g2.h.deleted": "Draft deleted", "g2.h.locked": "Skipped — books locked", "g2.h.paused": "Skipped — paused", "g2.h.saving": "Saving", "g2.party": "Party", "g2.freq": "Frequency", "g2.start": "Start date", "g2.ends": "Ends", "g2.afterN": "After {0} invoices", "g2.never": "Never", "g2.mode": "When due", "g2.modeSave": "Create and save invoice", "g2.modeDraft": "Create draft for review", "g2.amount": "Amount", "g2.nextDue": "Next due", "g2.status": "Status", "g2.editT": "Edit", "g2.resume": "Resume", "g2.pause": "Pause", "g2.history": "History", "g2.noHist": "Nothing made yet", "g2.editTitle": "Edit recurring bill", "g2.name": "Name (optional)", "g2.namePh": "e.g. Shop rent", "g2.pick": "Select", "g2.lines": "Items / services", "g2.item": "Item", "g2.qty": "Qty", "g2.rate": "Rate", "g2.disc": "Disc %", "g2.remove": "Remove", "g2.addItem": "Add item", "g2.addSvc": "Service line (rent, AMC …)", "g2.dom": "Day of month", "g2.onDate": "On a date", "g2.afterCount": "After a number of invoices", "g2.endDate": "End date", "g2.count": "Number of invoices", "g2.narr": "Narration (printed on the bill)", "g2.narrHelp": "You can use {month}, {year} and {period} — filled for each bill.", "g2.waOpt": "Open WhatsApp share after saving", "g2.first": "First bill", "g2.saveT": "Save recurring bill", "g2.noItems": "Add an item first", "g2.savedT": "Recurring bill saved", "g2.svcName": "Description", "g2.svcPh": "e.g. Shop rent", "g2.add": "Add", "g2.e.svc": "Enter the description", "g2.e.sac": "SAC must be 4–8 digits", "g2.e.rate": "Enter the rate", "g2.short": "Recurring bills", "g2.f.w": "Weekly", "g2.f.m": "Monthly", "g2.f.q": "Quarterly", "g2.f.h": "Half-yearly", "g2.f.y": "Yearly"};
 const I18N_G2 = {"hi": {"g2.lastDay": "महीने का आखिरी दिन", "g2.day": "तारीख", "g2.st.paused": "रोका गया", "g2.st.ended": "समाप्त", "g2.st.active": "चालू", "g2.whyAuto": "अपने आप सेव नहीं हो सका", "g2.m.drafts": "{0} ड्राफ्ट जाँचने हैं", "g2.m.saved": "{0} बिल सेव हुए", "g2.m.pending": "{0} मंज़ूरी के इंतज़ार में", "g2.m.locked": "{0} छोड़े गए (खाते लॉक)", "g2.m.head": "बार-बार के बिल", "g2.m.none": "कुछ बाकी नहीं — सभी बार-बार के बिल अप-टू-डेट हैं", "g2.made": "सेव हुए बिल", "g2.wa": "WhatsApp", "g2.noDraft": "ड्राफ्ट नहीं मिला", "g2.delDraftQ": "यह ड्राफ्ट हटाएँ? इस अवधि का बिल फिर नहीं बनेगा।", "g2.delete": "हटाएँ", "g2.draftDel": "ड्राफ्ट हटाया गया", "g2.e.party": "पार्टी चुनें", "g2.e.lines": "कम से कम एक माल या सेवा लाइन जोड़ें", "g2.e.freq": "कितनी बार — चुनें", "g2.e.dom": "महीने का दिन 1–28 या आखिरी दिन होना चाहिए", "g2.e.start": "शुरू की तारीख चुनें", "g2.e.end": "अंतिम तारीख शुरू की तारीख के बाद होनी चाहिए", "g2.e.count": "बिलों की संख्या 1–999 होनी चाहिए", "g2.e.role": "आपकी भूमिका के लिए अनुमति नहीं", "g2.paused": "रोका गया", "g2.resumed": "फिर शुरू", "g2.delQ": "यह बार-बार का बिल हटाएँ? बने हुए बिल रहेंगे; इसके ड्राफ्ट हट जाएँगे।", "g2.deleted": "बार-बार का बिल हटाया गया", "g2.due": "बार-बार के बिल बाकी", "g2.dueSub": "ड्राफ्ट इंतज़ार में — जाँचने और सेव करने के लिए टैप करें", "g2.title": "बार-बार के बिल", "g2.intro": "दोहराए जाने वाले बिल — किराया, AMC, हर महीने की सप्लाई। ऐप खुलने पर (या अभी चलाएँ दबाने पर) बाकी बिल बनते हैं: जाँच के लिए ड्राफ्ट, या सीधे सेव बिल।", "g2.new": "नया बार-बार का बिल", "g2.run": "अभी चलाएँ", "g2.drafts": "जाँच के लिए ड्राफ्ट", "g2.review": "जाँच ज़रूरी", "g2.approve": "मंज़ूर करें और सेव करें", "g2.edit": "बदलें", "g2.noDrafts": "कोई ड्राफ्ट इंतज़ार में नहीं", "g2.tpls": "बार-बार के बिल", "g2.modeSaveS": "अपने आप सेव", "g2.modeDraftS": "ड्राफ्ट", "g2.next": "अगला", "g2.none": "अभी कोई बार-बार का बिल नहीं", "g2.noneSub": "किराया, AMC या तय मासिक सप्लाई के लिए एक बनाएँ।", "g2.h.draft": "ड्राफ्ट", "g2.h.saved": "सेव हुआ", "g2.h.pending": "मंज़ूरी के इंतज़ार में", "g2.h.deleted": "ड्राफ्ट हटाया गया", "g2.h.locked": "छोड़ा गया — खाते लॉक", "g2.h.paused": "छोड़ा गया — रोका हुआ", "g2.h.saving": "सेव हो रहा है", "g2.party": "पार्टी", "g2.freq": "कितनी बार", "g2.start": "शुरू की तारीख", "g2.ends": "कब तक", "g2.afterN": "{0} बिलों के बाद", "g2.never": "कभी नहीं", "g2.mode": "बिल बाकी होने पर", "g2.modeSave": "बिल बनाकर सेव करें", "g2.modeDraft": "जाँच के लिए ड्राफ्ट बनाएँ", "g2.amount": "रकम", "g2.nextDue": "अगली तारीख", "g2.status": "स्थिति", "g2.editT": "बदलें", "g2.resume": "फिर शुरू करें", "g2.pause": "रोकें", "g2.history": "इतिहास", "g2.noHist": "अभी कुछ नहीं बना", "g2.editTitle": "बार-बार का बिल बदलें", "g2.name": "नाम (वैकल्पिक)", "g2.namePh": "जैसे दुकान का किराया", "g2.pick": "चुनें", "g2.lines": "माल / सेवाएँ", "g2.item": "माल", "g2.qty": "मात्रा", "g2.rate": "रेट", "g2.disc": "छूट %", "g2.remove": "हटाएँ", "g2.addItem": "माल जोड़ें", "g2.addSvc": "सेवा लाइन (किराया, AMC …)", "g2.dom": "महीने का दिन", "g2.onDate": "किसी तारीख को", "g2.afterCount": "कुछ बिलों के बाद", "g2.endDate": "अंतिम तारीख", "g2.count": "बिलों की संख्या", "g2.narr": "विवरण (बिल पर छपेगा)", "g2.narrHelp": "आप {month}, {year} और {period} लिख सकते हैं — हर बिल में भर दिया जाएगा।", "g2.waOpt": "सेव के बाद WhatsApp शेयर खोलें", "g2.first": "पहला बिल", "g2.saveT": "बार-बार का बिल सेव करें", "g2.noItems": "पहले एक माल जोड़ें", "g2.savedT": "बार-बार का बिल सेव हुआ", "g2.svcName": "विवरण", "g2.svcPh": "जैसे दुकान का किराया", "g2.add": "जोड़ें", "g2.e.svc": "विवरण लिखें", "g2.e.sac": "SAC 4–8 अंकों का होना चाहिए", "g2.e.rate": "रेट डालें", "g2.short": "बार-बार के बिल", "g2.f.w": "साप्ताहिक", "g2.f.m": "मासिक", "g2.f.q": "तिमाही", "g2.f.h": "छमाही", "g2.f.y": "वार्षिक"}, "mr": {"g2.lastDay": "महिन्याचा शेवटचा दिवस", "g2.day": "तारीख", "g2.st.paused": "थांबवले", "g2.st.ended": "संपले", "g2.st.active": "चालू", "g2.whyAuto": "आपोआप सेव्ह होऊ शकले नाही", "g2.m.drafts": "{0} ड्राफ्ट तपासायचे", "g2.m.saved": "{0} बिले सेव्ह झाली", "g2.m.pending": "{0} मंजुरीच्या प्रतीक्षेत", "g2.m.locked": "{0} वगळले (खाती लॉक)", "g2.m.head": "नियमित बिले", "g2.m.none": "काही बाकी नाही — सर्व नियमित बिले अद्ययावत आहेत", "g2.made": "सेव्ह झालेली बिले", "g2.wa": "WhatsApp", "g2.noDraft": "ड्राफ्ट सापडला नाही", "g2.delDraftQ": "हा ड्राफ्ट काढायचा? या कालावधीचे बिल पुन्हा होणार नाही.", "g2.delete": "काढा", "g2.draftDel": "ड्राफ्ट काढला", "g2.e.party": "पार्टी निवडा", "g2.e.lines": "किमान एक माल किंवा सेवा ओळ जोडा", "g2.e.freq": "किती वेळा — निवडा", "g2.e.dom": "महिन्याचा दिवस 1–28 किंवा शेवटचा दिवस हवा", "g2.e.start": "सुरुवातीची तारीख निवडा", "g2.e.end": "शेवटची तारीख सुरुवातीच्या तारखेनंतर हवी", "g2.e.count": "बिलांची संख्या 1–999 हवी", "g2.e.role": "तुमच्या भूमिकेसाठी परवानगी नाही", "g2.paused": "थांबवले", "g2.resumed": "पुन्हा सुरू", "g2.delQ": "हे नियमित बिल काढायचे? झालेली बिले राहतील; त्याचे ड्राफ्ट काढले जातील.", "g2.deleted": "नियमित बिल काढले", "g2.due": "नियमित बिले बाकी", "g2.dueSub": "ड्राफ्ट प्रतीक्षेत — तपासून सेव्ह करण्यासाठी टॅप करा", "g2.title": "नियमित बिले", "g2.intro": "पुन्हा पुन्हा येणारी बिले — भाडे, AMC, मासिक पुरवठा. ॲप उघडल्यावर (किंवा आता चालवा दाबल्यावर) बाकी बिले होतात: तपासणीसाठी ड्राफ्ट, किंवा थेट सेव्ह बिल.", "g2.new": "नवीन नियमित बिल", "g2.run": "आता चालवा", "g2.drafts": "तपासणीसाठी ड्राफ्ट", "g2.review": "तपासणी आवश्यक", "g2.approve": "मंजूर करून सेव्ह करा", "g2.edit": "बदला", "g2.noDrafts": "कोणताही ड्राफ्ट प्रतीक्षेत नाही", "g2.tpls": "नियमित बिले", "g2.modeSaveS": "आपोआप सेव्ह", "g2.modeDraftS": "ड्राफ्ट", "g2.next": "पुढील", "g2.none": "अजून नियमित बिल नाही", "g2.noneSub": "भाडे, AMC किंवा ठरलेल्या मासिक पुरवठ्यासाठी एक बनवा.", "g2.h.draft": "ड्राफ्ट", "g2.h.saved": "सेव्ह झाले", "g2.h.pending": "मंजुरीच्या प्रतीक्षेत", "g2.h.deleted": "ड्राफ्ट काढला", "g2.h.locked": "वगळले — खाती लॉक", "g2.h.paused": "वगळले — थांबवलेले", "g2.h.saving": "सेव्ह होत आहे", "g2.party": "पार्टी", "g2.freq": "किती वेळा", "g2.start": "सुरुवातीची तारीख", "g2.ends": "कधीपर्यंत", "g2.afterN": "{0} बिलांनंतर", "g2.never": "कधीच नाही", "g2.mode": "बिल देय झाल्यावर", "g2.modeSave": "बिल करून सेव्ह करा", "g2.modeDraft": "तपासणीसाठी ड्राफ्ट करा", "g2.amount": "रक्कम", "g2.nextDue": "पुढील तारीख", "g2.status": "स्थिती", "g2.editT": "बदला", "g2.resume": "पुन्हा सुरू करा", "g2.pause": "थांबवा", "g2.history": "इतिहास", "g2.noHist": "अजून काही झाले नाही", "g2.editTitle": "नियमित बिल बदला", "g2.name": "नाव (ऐच्छिक)", "g2.namePh": "उदा. दुकानाचे भाडे", "g2.pick": "निवडा", "g2.lines": "माल / सेवा", "g2.item": "माल", "g2.qty": "नग", "g2.rate": "दर", "g2.disc": "सूट %", "g2.remove": "काढा", "g2.addItem": "माल जोडा", "g2.addSvc": "सेवा ओळ (भाडे, AMC …)", "g2.dom": "महिन्याचा दिवस", "g2.onDate": "एका तारखेला", "g2.afterCount": "काही बिलांनंतर", "g2.endDate": "शेवटची तारीख", "g2.count": "बिलांची संख्या", "g2.narr": "तपशील (बिलावर छापला जाईल)", "g2.narrHelp": "तुम्ही {month}, {year} आणि {period} वापरू शकता — प्रत्येक बिलात भरले जाईल.", "g2.waOpt": "सेव्ह केल्यावर WhatsApp शेअर उघडा", "g2.first": "पहिले बिल", "g2.saveT": "नियमित बिल सेव्ह करा", "g2.noItems": "आधी एक माल जोडा", "g2.savedT": "नियमित बिल सेव्ह झाले", "g2.svcName": "तपशील", "g2.svcPh": "उदा. दुकानाचे भाडे", "g2.add": "जोडा", "g2.e.svc": "तपशील लिहा", "g2.e.sac": "SAC 4–8 अंकी हवा", "g2.e.rate": "दर टाका", "g2.short": "नियमित बिले", "g2.f.w": "साप्ताहिक", "g2.f.m": "मासिक", "g2.f.q": "त्रैमासिक", "g2.f.h": "सहामाही", "g2.f.y": "वार्षिक"}, "gu": {"g2.lastDay": "મહિનાનો છેલ્લો દિવસ", "g2.day": "તારીખ", "g2.st.paused": "રોકેલું", "g2.st.ended": "પૂરું", "g2.st.active": "ચાલુ", "g2.whyAuto": "આપમેળે સેવ થઈ શક્યું નહીં", "g2.m.drafts": "{0} ડ્રાફ્ટ તપાસવાના", "g2.m.saved": "{0} બિલ સેવ થયા", "g2.m.pending": "{0} મંજૂરીની રાહમાં", "g2.m.locked": "{0} છોડ્યા (હિસાબ લૉક)", "g2.m.head": "નિયમિત બિલ", "g2.m.none": "કંઈ બાકી નથી — બધા નિયમિત બિલ અપ-ટુ-ડેટ છે", "g2.made": "સેવ થયેલા બિલ", "g2.wa": "WhatsApp", "g2.noDraft": "ડ્રાફ્ટ મળ્યો નથી", "g2.delDraftQ": "આ ડ્રાફ્ટ કાઢી નાખવો છે? આ સમયગાળાનું બિલ ફરી નહીં બને.", "g2.delete": "કાઢી નાખો", "g2.draftDel": "ડ્રાફ્ટ કાઢી નાખ્યો", "g2.e.party": "પાર્ટી પસંદ કરો", "g2.e.lines": "ઓછામાં ઓછી એક માલ કે સેવા લાઇન ઉમેરો", "g2.e.freq": "કેટલી વાર — પસંદ કરો", "g2.e.dom": "મહિનાનો દિવસ 1–28 અથવા છેલ્લો દિવસ હોવો જોઈએ", "g2.e.start": "શરૂઆતની તારીખ પસંદ કરો", "g2.e.end": "છેલ્લી તારીખ શરૂઆતની તારીખ પછી હોવી જોઈએ", "g2.e.count": "બિલની સંખ્યા 1–999 હોવી જોઈએ", "g2.e.role": "તમારી ભૂમિકા માટે મંજૂરી નથી", "g2.paused": "રોકેલું", "g2.resumed": "ફરી શરૂ", "g2.delQ": "આ નિયમિત બિલ કાઢી નાખવું છે? બનેલા બિલ રહેશે; તેના ડ્રાફ્ટ કાઢી નખાશે.", "g2.deleted": "નિયમિત બિલ કાઢી નાખ્યું", "g2.due": "નિયમિત બિલ બાકી", "g2.dueSub": "ડ્રાફ્ટ રાહમાં — તપાસીને સેવ કરવા ટેપ કરો", "g2.title": "નિયમિત બિલ", "g2.intro": "વારંવાર આવતા બિલ — ભાડું, AMC, માસિક પુરવઠો. ઍપ ખૂલે ત્યારે (અથવા હમણાં ચલાવો દબાવતાં) બાકી બિલ બને છે: તપાસ માટે ડ્રાફ્ટ, અથવા સીધા સેવ બિલ.", "g2.new": "નવું નિયમિત બિલ", "g2.run": "હમણાં ચલાવો", "g2.drafts": "તપાસ માટે ડ્રાફ્ટ", "g2.review": "તપાસ જરૂરી", "g2.approve": "મંજૂર કરી સેવ કરો", "g2.edit": "બદલો", "g2.noDrafts": "કોઈ ડ્રાફ્ટ રાહમાં નથી", "g2.tpls": "નિયમિત બિલ", "g2.modeSaveS": "આપમેળે સેવ", "g2.modeDraftS": "ડ્રાફ્ટ", "g2.next": "આગળનું", "g2.none": "હજી કોઈ નિયમિત બિલ નથી", "g2.noneSub": "ભાડું, AMC અથવા નક્કી માસિક પુરવઠા માટે એક બનાવો.", "g2.h.draft": "ડ્રાફ્ટ", "g2.h.saved": "સેવ થયું", "g2.h.pending": "મંજૂરીની રાહમાં", "g2.h.deleted": "ડ્રાફ્ટ કાઢી નાખ્યો", "g2.h.locked": "છોડ્યું — હિસાબ લૉક", "g2.h.paused": "છોડ્યું — રોકેલું", "g2.h.saving": "સેવ થાય છે", "g2.party": "પાર્ટી", "g2.freq": "કેટલી વાર", "g2.start": "શરૂઆતની તારીખ", "g2.ends": "ક્યાં સુધી", "g2.afterN": "{0} બિલ પછી", "g2.never": "ક્યારેય નહીં", "g2.mode": "બિલ બાકી થાય ત્યારે", "g2.modeSave": "બિલ બનાવી સેવ કરો", "g2.modeDraft": "તપાસ માટે ડ્રાફ્ટ બનાવો", "g2.amount": "રકમ", "g2.nextDue": "આગળની તારીખ", "g2.status": "સ્થિતિ", "g2.editT": "બદલો", "g2.resume": "ફરી શરૂ કરો", "g2.pause": "રોકો", "g2.history": "ઇતિહાસ", "g2.noHist": "હજી કંઈ બન્યું નથી", "g2.editTitle": "નિયમિત બિલ બદલો", "g2.name": "નામ (વૈકલ્પિક)", "g2.namePh": "દા.ત. દુકાનનું ભાડું", "g2.pick": "પસંદ કરો", "g2.lines": "માલ / સેવાઓ", "g2.item": "માલ", "g2.qty": "જથ્થો", "g2.rate": "ભાવ", "g2.disc": "વળતર %", "g2.remove": "કાઢો", "g2.addItem": "માલ ઉમેરો", "g2.addSvc": "સેવા લાઇન (ભાડું, AMC …)", "g2.dom": "મહિનાનો દિવસ", "g2.onDate": "કોઈ તારીખે", "g2.afterCount": "અમુક બિલ પછી", "g2.endDate": "છેલ્લી તારીખ", "g2.count": "બિલની સંખ્યા", "g2.narr": "વિગત (બિલ પર છપાશે)", "g2.narrHelp": "તમે {month}, {year} અને {period} વાપરી શકો — દરેક બિલમાં ભરાઈ જશે.", "g2.waOpt": "સેવ પછી WhatsApp શેર ખોલો", "g2.first": "પહેલું બિલ", "g2.saveT": "નિયમિત બિલ સેવ કરો", "g2.noItems": "પહેલા એક માલ ઉમેરો", "g2.savedT": "નિયમિત બિલ સેવ થયું", "g2.svcName": "વિગત", "g2.svcPh": "દા.ત. દુકાનનું ભાડું", "g2.add": "ઉમેરો", "g2.e.svc": "વિગત લખો", "g2.e.sac": "SAC 4–8 અંકનો હોવો જોઈએ", "g2.e.rate": "ભાવ નાખો", "g2.short": "નિયમિત બિલ", "g2.f.w": "સાપ્તાહિક", "g2.f.m": "માસિક", "g2.f.q": "ત્રિમાસિક", "g2.f.h": "છમાસિક", "g2.f.y": "વાર્ષિક"}};
 Object.assign(I18N_EN, I18N_EN_G2); ['hi', 'mr', 'gu'].forEach(L => Object.assign(I18N[L], I18N_G2[L]));
+const I18N_EN_G2B = {"g2b.jobs": "Job cards", "g2b.lookup": "Serial / IMEI lookup", "g2b.serial": "Serial no.", "g2b.e.chars": "{0}: only letters, digits and - . / _ (max 40)", "g2b.e.imei": "IMEI {0} is not valid (15 digits, check digit must match)", "g2b.st.in": "In stock", "g2b.st.sold": "Sold", "g2b.st.ret": "Returned (credit note) — in stock", "g2b.st.pret": "Returned to supplier", "g2b.st.used": "Used in job card", "g2b.w.notOurs": "Not sold by us (no warranty record)", "g2b.w.noWarr": "Sold by us on {0} ({1}) — no warranty set", "g2b.w.in": "In warranty till {0} — sold on {1} ({2})", "g2b.w.out": "Warranty expired on {0} — sold on {1} ({2})", "g2b.e.whole": "{0}: qty must be a whole number for serial-numbered items", "g2b.e.pick": "{0}: pick {1} serial / IMEI numbers (picked {2})", "g2b.e.count": "{0}: enter {1} serial / IMEI numbers, one per qty (entered {2})", "g2b.e.dup": "{0} is entered twice", "g2b.e.inStock": "{0} ({1}) is already in stock", "g2b.e.sold": "{0} is already sold ({1})", "g2b.e.notIn": "{0} ({1}) is not in stock", "g2b.e.notSold": "{0} ({1}) was not sold — it cannot come back on a sales return", "g2b.pick": "Pick from stock", "g2b.onePer": "one per line, scan or paste", "g2b.srPh": "Scan or type, one per line", "g2b.noneInStock": "No serial numbers in stock", "g2b.srSearch": "Search or scan", "g2b.selected": "Selected", "g2b.done": "Done", "g2b.e.notIn2": "{0} is not in stock", "g2b.track": "Track serial numbers", "g2b.trackSub": "one serial / IMEI per piece on every purchase; pick it on every sale", "g2b.imeiOpt": "Label as IMEI (15 digits, check digit verified)", "g2b.openSer": "Opening stock serial numbers (one per line)", "g2b.warr": "Warranty (months)", "g2b.e.warr": "Warranty must be 0–120 months", "g2b.e.both": "Use either batch tracking or serial numbers, not both", "g2b.e.open": "Opening stock is {0} but {1} serial numbers are entered", "g2b.w.inS": "In warranty", "g2b.w.outS": "Expired", "g2b.item": "Item", "g2b.purBill": "Purchase bill & supplier", "g2b.opening": "Opening stock", "g2b.saleBill": "Sale bill & customer", "g2b.saleDate": "Sale date", "g2b.warrEnd": "Warranty end date", "g2b.retVia": "Returned via credit note", "g2b.tabFind": "Look up", "g2b.tabWarr": "Warranty expiring (30 days)", "g2b.find": "Find", "g2b.notFound": "No serial / IMEI matching \"{0}\"", "g2b.findHelp": "Type or scan a serial / IMEI number to see where it came from, who bought it and its warranty.", "g2b.st.retS": "Returned", "g2b.warrHelp": "Sold items whose warranty ends between {0} and {1}.", "g2b.daysLeft": "{0} days left", "g2b.noWarr": "No warranty ending in the next 30 days", "g2b.e.cust": "Enter the customer name", "g2b.e.phone": "Enter the customer phone", "g2b.e.phoneBad": "Phone must be 10 digits", "g2b.e.device": "Enter the device / item", "g2b.e.problem": "Enter the problem", "g2b.e.date": "Select the date", "g2b.e.amt": "Amounts cannot be negative", "g2b.e.part": "Pick an item for every part", "g2b.e.partQty": "Enter the qty for {0}", "g2b.e.svcDesc": "Enter the service description", "g2b.e.svcAmt": "Enter the amount for {0}", "g2b.e.role": "Not allowed for your role", "g2b.e.invoiced": "This job card is already invoiced — it cannot be changed", "g2b.e.nf": "Job card not found", "g2b.e.flow": "This status change is not allowed", "g2b.e.cancelParts": "Parts are issued on this job — ask the Owner / Manager to cancel it", "g2b.e.delInv": "This job card is invoiced — delete the invoice first", "g2b.delQ": "Delete this job card? Its advance receipt and parts entry are deleted too.", "g2b.delete": "Delete", "g2b.deleted": "Job card deleted", "g2b.e.cancelled": "This job card is cancelled", "g2b.e.nothing": "Add parts or service charges first", "g2b.jobCard": "Job card", "g2b.device": "Device / item", "g2b.status": "Status", "g2b.wa.ready": "Your device is ready. Please collect it with this job card number.", "g2b.wa.wait": "We are waiting for parts. We will inform you when it is ready.", "g2b.wa.deliv": "Delivered. Thank you for your business!", "g2b.wa.cancel": "This job has been cancelled.", "g2b.invoice": "Invoice", "g2b.est": "Estimate", "g2b.adv": "Advance", "g2b.due": "Amount due", "g2b.call": "Call", "g2b.e.noPhone": "No phone number for this customer", "g2b.new": "New job card", "g2b.f.open": "Open", "g2b.f.all": "All", "g2b.none": "No job cards here", "g2b.noneSub": "Make a job card when a customer gives a device for repair or service.", "g2b.date": "Date", "g2b.cust": "Customer", "g2b.phone": "Phone", "g2b.problem": "Problem", "g2b.acc": "Accessories received", "g2b.tech": "Technician", "g2b.notes": "Notes", "g2b.partsSvc": "Parts used & service charges", "g2b.totBefore": "Total (before GST)", "g2b.partsOut": "Parts are taken out of stock while the job is open; the invoice takes them over.", "g2b.noParts": "No parts or service charges yet", "g2b.invTot": "Invoice total", "g2b.advAdj": "Advance adjusted", "g2b.invGone": "The invoice made from this job card was deleted.", "g2b.setSt": "Update status", "g2b.slipA4": "Job slip (A4)", "g2b.slipTh": "Job slip (thermal)", "g2b.waBtn": "WhatsApp status", "g2b.toInv": "Convert to invoice", "g2b.edit": "Edit", "g2b.history": "History", "g2b.cancelQ": "Cancel this job card? Parts go back to stock. Refund any advance with a Payment Out entry.", "g2b.st.cancel": "Cancelled", "g2b.editTitle": "Edit job card", "g2b.newCust": "— New customer —", "g2b.custName": "Customer name", "g2b.devPh": "e.g. Redmi Note 13, LG washing machine", "g2b.serialImei": "Serial no. / IMEI", "g2b.accPh": "e.g. charger, back cover, SIM tray", "g2b.cash": "Cash", "g2b.bank": "Bank / UPI", "g2b.parts": "Parts used", "g2b.qty": "Qty", "g2b.rate": "Rate", "g2b.addPart": "Add part", "g2b.svcCh": "Service charges", "g2b.svcDesc": "Description", "g2b.addSvc": "Add service charge", "g2b.saveT": "Save job card", "g2b.create": "Create job card", "g2b.noItems": "No items", "g2b.svcDef": "Service charges", "g2b.st.recv": "Received", "g2b.st.diag": "Diagnosing", "g2b.st.wait": "Waiting parts", "g2b.st.ready": "Ready", "g2b.st.deliv": "Delivered"};
+const I18N_G2B = {"hi": {"g2b.jobs": "जॉब कार्ड", "g2b.lookup": "सीरियल / IMEI खोज", "g2b.serial": "सीरियल नं.", "g2b.e.chars": "{0}: सिर्फ अक्षर, अंक और - . / _ (अधिकतम 40)", "g2b.e.imei": "IMEI {0} सही नहीं है (15 अंक, चेक अंक मिलना चाहिए)", "g2b.st.in": "स्टॉक में", "g2b.st.sold": "बिक गया", "g2b.st.ret": "वापस आया (क्रेडिट नोट) — स्टॉक में", "g2b.st.pret": "सप्लायर को वापस", "g2b.st.used": "जॉब कार्ड में लगा", "g2b.w.notOurs": "हमने नहीं बेचा (वारंटी रिकॉर्ड नहीं)", "g2b.w.noWarr": "हमने {0} को बेचा ({1}) — वारंटी तय नहीं", "g2b.w.in": "{0} तक वारंटी में — {1} को बेचा ({2})", "g2b.w.out": "वारंटी {0} को खत्म — {1} को बेचा ({2})", "g2b.e.whole": "{0}: सीरियल वाले माल की मात्रा पूरी संख्या होनी चाहिए", "g2b.e.pick": "{0}: {1} सीरियल / IMEI नंबर चुनें ({2} चुने)", "g2b.e.count": "{0}: {1} सीरियल / IMEI नंबर डालें, हर मात्रा का एक ({2} डाले)", "g2b.e.dup": "{0} दो बार डाला गया है", "g2b.e.inStock": "{0} ({1}) पहले से स्टॉक में है", "g2b.e.sold": "{0} पहले ही बिक चुका है ({1})", "g2b.e.notIn": "{0} ({1}) स्टॉक में नहीं है", "g2b.e.notSold": "{0} ({1}) बिका नहीं था — यह बिक्री वापसी में नहीं आ सकता", "g2b.pick": "स्टॉक से चुनें", "g2b.onePer": "हर लाइन में एक, स्कैन या पेस्ट करें", "g2b.srPh": "स्कैन करें या लिखें, हर लाइन में एक", "g2b.noneInStock": "स्टॉक में कोई सीरियल नंबर नहीं", "g2b.srSearch": "खोजें या स्कैन करें", "g2b.selected": "चुने गए", "g2b.done": "हो गया", "g2b.e.notIn2": "{0} स्टॉक में नहीं है", "g2b.track": "सीरियल नंबर रखें", "g2b.trackSub": "हर खरीद पर हर पीस का एक सीरियल / IMEI; हर बिक्री पर उसे चुनें", "g2b.imeiOpt": "IMEI नाम दें (15 अंक, चेक अंक जाँचा जाएगा)", "g2b.openSer": "शुरुआती स्टॉक के सीरियल नंबर (हर लाइन में एक)", "g2b.warr": "वारंटी (महीने)", "g2b.e.warr": "वारंटी 0–120 महीने होनी चाहिए", "g2b.e.both": "बैच या सीरियल नंबर में से एक ही चुनें, दोनों नहीं", "g2b.e.open": "शुरुआती स्टॉक {0} है पर {1} सीरियल नंबर डाले गए", "g2b.w.inS": "वारंटी में", "g2b.w.outS": "खत्म", "g2b.item": "माल", "g2b.purBill": "खरीद बिल और सप्लायर", "g2b.opening": "शुरुआती स्टॉक", "g2b.saleBill": "बिक्री बिल और ग्राहक", "g2b.saleDate": "बिक्री की तारीख", "g2b.warrEnd": "वारंटी खत्म होने की तारीख", "g2b.retVia": "क्रेडिट नोट से वापस", "g2b.tabFind": "खोजें", "g2b.tabWarr": "वारंटी खत्म होने वाली (30 दिन)", "g2b.find": "खोजें", "g2b.notFound": "\"{0}\" से मिलता कोई सीरियल / IMEI नहीं", "g2b.findHelp": "सीरियल / IMEI नंबर लिखें या स्कैन करें — कहाँ से आया, किसने खरीदा और वारंटी देखें।", "g2b.st.retS": "वापस आया", "g2b.warrHelp": "बिका माल जिसकी वारंटी {0} से {1} के बीच खत्म होगी।", "g2b.daysLeft": "{0} दिन बाकी", "g2b.noWarr": "अगले 30 दिनों में कोई वारंटी खत्म नहीं", "g2b.e.cust": "ग्राहक का नाम लिखें", "g2b.e.phone": "ग्राहक का फ़ोन लिखें", "g2b.e.phoneBad": "फ़ोन 10 अंकों का होना चाहिए", "g2b.e.device": "डिवाइस / माल लिखें", "g2b.e.problem": "समस्या लिखें", "g2b.e.date": "तारीख चुनें", "g2b.e.amt": "रकम माइनस में नहीं हो सकती", "g2b.e.part": "हर पार्ट के लिए माल चुनें", "g2b.e.partQty": "{0} की मात्रा लिखें", "g2b.e.svcDesc": "सर्विस का विवरण लिखें", "g2b.e.svcAmt": "{0} की रकम लिखें", "g2b.e.role": "आपकी भूमिका के लिए अनुमति नहीं", "g2b.e.invoiced": "इस जॉब कार्ड का बिल बन चुका है — इसे बदला नहीं जा सकता", "g2b.e.nf": "जॉब कार्ड नहीं मिला", "g2b.e.flow": "यह स्थिति बदलना मना है", "g2b.e.cancelParts": "इस जॉब पर पार्ट्स दिए गए हैं — रद्द करने के लिए मालिक / मैनेजर से कहें", "g2b.e.delInv": "इस जॉब कार्ड का बिल बना है — पहले बिल हटाएँ", "g2b.delQ": "यह जॉब कार्ड हटाएँ? इसकी एडवांस रसीद और पार्ट्स एंट्री भी हटेगी।", "g2b.delete": "हटाएँ", "g2b.deleted": "जॉब कार्ड हटाया गया", "g2b.e.cancelled": "यह जॉब कार्ड रद्द है", "g2b.e.nothing": "पहले पार्ट्स या सर्विस चार्ज जोड़ें", "g2b.jobCard": "जॉब कार्ड", "g2b.device": "डिवाइस / माल", "g2b.status": "स्थिति", "g2b.wa.ready": "आपका डिवाइस तैयार है। कृपया यह जॉब कार्ड नंबर लेकर ले जाएँ।", "g2b.wa.wait": "हम पार्ट्स का इंतज़ार कर रहे हैं। तैयार होने पर बताएँगे।", "g2b.wa.deliv": "दे दिया गया। आपके व्यापार के लिए धन्यवाद!", "g2b.wa.cancel": "यह जॉब रद्द कर दिया गया है।", "g2b.invoice": "बिल", "g2b.est": "अनुमान", "g2b.adv": "एडवांस", "g2b.due": "बाकी रकम", "g2b.call": "कॉल करें", "g2b.e.noPhone": "इस ग्राहक का फ़ोन नंबर नहीं है", "g2b.new": "नया जॉब कार्ड", "g2b.f.open": "चालू", "g2b.f.all": "सभी", "g2b.none": "यहाँ कोई जॉब कार्ड नहीं", "g2b.noneSub": "जब ग्राहक रिपेयर या सर्विस के लिए डिवाइस दे, तब जॉब कार्ड बनाएँ।", "g2b.date": "तारीख", "g2b.cust": "ग्राहक", "g2b.phone": "फ़ोन", "g2b.problem": "समस्या", "g2b.acc": "साथ मिला सामान", "g2b.tech": "टेक्नीशियन", "g2b.notes": "नोट", "g2b.partsSvc": "लगे पार्ट्स और सर्विस चार्ज", "g2b.totBefore": "कुल (GST से पहले)", "g2b.partsOut": "जॉब चालू रहने तक पार्ट्स स्टॉक से निकले रहते हैं; बिल बनने पर बिल उन्हें ले लेता है।", "g2b.noParts": "अभी कोई पार्ट्स या सर्विस चार्ज नहीं", "g2b.invTot": "बिल की कुल रकम", "g2b.advAdj": "एडवांस घटाया", "g2b.invGone": "इस जॉब कार्ड से बना बिल हटा दिया गया।", "g2b.setSt": "स्थिति बदलें", "g2b.slipA4": "जॉब स्लिप (A4)", "g2b.slipTh": "जॉब स्लिप (थर्मल)", "g2b.waBtn": "WhatsApp पर स्थिति", "g2b.toInv": "बिल बनाएँ", "g2b.edit": "बदलें", "g2b.history": "इतिहास", "g2b.cancelQ": "यह जॉब कार्ड रद्द करें? पार्ट्स स्टॉक में वापस जाएँगे। एडवांस लौटाने के लिए पेमेंट आउट एंट्री करें।", "g2b.st.cancel": "रद्द", "g2b.editTitle": "जॉब कार्ड बदलें", "g2b.newCust": "— नया ग्राहक —", "g2b.custName": "ग्राहक का नाम", "g2b.devPh": "जैसे Redmi Note 13, LG वॉशिंग मशीन", "g2b.serialImei": "सीरियल नं. / IMEI", "g2b.accPh": "जैसे चार्जर, बैक कवर, सिम ट्रे", "g2b.cash": "नकद", "g2b.bank": "बैंक / UPI", "g2b.parts": "लगे पार्ट्स", "g2b.qty": "मात्रा", "g2b.rate": "दर", "g2b.addPart": "पार्ट जोड़ें", "g2b.svcCh": "सर्विस चार्ज", "g2b.svcDesc": "विवरण", "g2b.addSvc": "सर्विस चार्ज जोड़ें", "g2b.saveT": "जॉब कार्ड सेव करें", "g2b.create": "जॉब कार्ड बनाएँ", "g2b.noItems": "कोई माल नहीं", "g2b.svcDef": "सर्विस चार्ज", "g2b.st.recv": "मिला", "g2b.st.diag": "जाँच चल रही", "g2b.st.wait": "पार्ट्स का इंतज़ार", "g2b.st.ready": "तैयार", "g2b.st.deliv": "दे दिया"}, "mr": {"g2b.jobs": "जॉब कार्ड", "g2b.lookup": "सिरीयल / IMEI शोध", "g2b.serial": "सिरीयल नं.", "g2b.e.chars": "{0}: फक्त अक्षरे, अंक आणि - . / _ (जास्तीत जास्त 40)", "g2b.e.imei": "IMEI {0} बरोबर नाही (15 अंक, चेक अंक जुळला पाहिजे)", "g2b.st.in": "स्टॉकमध्ये", "g2b.st.sold": "विकला", "g2b.st.ret": "परत आला (क्रेडिट नोट) — स्टॉकमध्ये", "g2b.st.pret": "पुरवठादाराला परत", "g2b.st.used": "जॉब कार्डमध्ये वापरला", "g2b.w.notOurs": "आम्ही विकले नाही (वॉरंटी नोंद नाही)", "g2b.w.noWarr": "आम्ही {0} रोजी विकले ({1}) — वॉरंटी ठरवलेली नाही", "g2b.w.in": "{0} पर्यंत वॉरंटीत — {1} रोजी विकले ({2})", "g2b.w.out": "वॉरंटी {0} रोजी संपली — {1} रोजी विकले ({2})", "g2b.e.whole": "{0}: सिरीयल असलेल्या मालाचे प्रमाण पूर्ण संख्या हवे", "g2b.e.pick": "{0}: {1} सिरीयल / IMEI नंबर निवडा ({2} निवडले)", "g2b.e.count": "{0}: {1} सिरीयल / IMEI नंबर टाका, प्रत्येक नगाला एक ({2} टाकले)", "g2b.e.dup": "{0} दोनदा टाकला आहे", "g2b.e.inStock": "{0} ({1}) आधीच स्टॉकमध्ये आहे", "g2b.e.sold": "{0} आधीच विकला गेला आहे ({1})", "g2b.e.notIn": "{0} ({1}) स्टॉकमध्ये नाही", "g2b.e.notSold": "{0} ({1}) विकला नव्हता — तो विक्री परतीत येऊ शकत नाही", "g2b.pick": "स्टॉकमधून निवडा", "g2b.onePer": "प्रत्येक ओळीत एक, स्कॅन किंवा पेस्ट करा", "g2b.srPh": "स्कॅन करा किंवा लिहा, प्रत्येक ओळीत एक", "g2b.noneInStock": "स्टॉकमध्ये एकही सिरीयल नंबर नाही", "g2b.srSearch": "शोधा किंवा स्कॅन करा", "g2b.selected": "निवडलेले", "g2b.done": "झाले", "g2b.e.notIn2": "{0} स्टॉकमध्ये नाही", "g2b.track": "सिरीयल नंबर ठेवा", "g2b.trackSub": "प्रत्येक खरेदीत प्रत्येक नगाचा एक सिरीयल / IMEI; प्रत्येक विक्रीत तो निवडा", "g2b.imeiOpt": "IMEI नाव द्या (15 अंक, चेक अंक तपासला जाईल)", "g2b.openSer": "सुरुवातीच्या स्टॉकचे सिरीयल नंबर (प्रत्येक ओळीत एक)", "g2b.warr": "वॉरंटी (महिने)", "g2b.e.warr": "वॉरंटी 0–120 महिने असावी", "g2b.e.both": "बॅच किंवा सिरीयल नंबर यापैकी एकच निवडा, दोन्ही नाही", "g2b.e.open": "सुरुवातीचा स्टॉक {0} आहे पण {1} सिरीयल नंबर टाकले", "g2b.w.inS": "वॉरंटीत", "g2b.w.outS": "संपली", "g2b.item": "माल", "g2b.purBill": "खरेदी बिल आणि पुरवठादार", "g2b.opening": "सुरुवातीचा स्टॉक", "g2b.saleBill": "विक्री बिल आणि ग्राहक", "g2b.saleDate": "विक्रीची तारीख", "g2b.warrEnd": "वॉरंटी संपण्याची तारीख", "g2b.retVia": "क्रेडिट नोटने परत", "g2b.tabFind": "शोधा", "g2b.tabWarr": "वॉरंटी संपणारी (30 दिवस)", "g2b.find": "शोधा", "g2b.notFound": "\"{0}\" शी जुळणारा सिरीयल / IMEI नाही", "g2b.findHelp": "सिरीयल / IMEI नंबर लिहा किंवा स्कॅन करा — कुठून आला, कोणी घेतला आणि वॉरंटी पहा.", "g2b.st.retS": "परत आला", "g2b.warrHelp": "विकलेला माल ज्याची वॉरंटी {0} ते {1} दरम्यान संपेल.", "g2b.daysLeft": "{0} दिवस बाकी", "g2b.noWarr": "पुढील 30 दिवसांत एकही वॉरंटी संपत नाही", "g2b.e.cust": "ग्राहकाचे नाव लिहा", "g2b.e.phone": "ग्राहकाचा फोन लिहा", "g2b.e.phoneBad": "फोन 10 अंकी असावा", "g2b.e.device": "डिव्हाइस / माल लिहा", "g2b.e.problem": "समस्या लिहा", "g2b.e.date": "तारीख निवडा", "g2b.e.amt": "रक्कम उणे असू शकत नाही", "g2b.e.part": "प्रत्येक पार्टसाठी माल निवडा", "g2b.e.partQty": "{0} चे प्रमाण लिहा", "g2b.e.svcDesc": "सर्व्हिसचे वर्णन लिहा", "g2b.e.svcAmt": "{0} ची रक्कम लिहा", "g2b.e.role": "तुमच्या भूमिकेसाठी परवानगी नाही", "g2b.e.invoiced": "या जॉब कार्डचे बिल झाले आहे — ते बदलता येणार नाही", "g2b.e.nf": "जॉब कार्ड सापडले नाही", "g2b.e.flow": "हा स्थिती बदल चालणार नाही", "g2b.e.cancelParts": "या जॉबवर पार्ट्स दिले आहेत — रद्द करण्यासाठी मालक / मॅनेजरला सांगा", "g2b.e.delInv": "या जॉब कार्डचे बिल झाले आहे — आधी बिल हटवा", "g2b.delQ": "हे जॉब कार्ड हटवायचे? त्याची ॲडव्हान्स पावती आणि पार्ट्स नोंदही हटेल.", "g2b.delete": "हटवा", "g2b.deleted": "जॉब कार्ड हटवले", "g2b.e.cancelled": "हे जॉब कार्ड रद्द आहे", "g2b.e.nothing": "आधी पार्ट्स किंवा सर्व्हिस चार्ज जोडा", "g2b.jobCard": "जॉब कार्ड", "g2b.device": "डिव्हाइस / माल", "g2b.status": "स्थिती", "g2b.wa.ready": "तुमचे डिव्हाइस तयार आहे. कृपया हा जॉब कार्ड नंबर घेऊन न्या.", "g2b.wa.wait": "आम्ही पार्ट्सची वाट पाहत आहोत. तयार झाल्यावर कळवू.", "g2b.wa.deliv": "दिले. तुमच्या व्यवसायाबद्दल धन्यवाद!", "g2b.wa.cancel": "हा जॉब रद्द केला आहे.", "g2b.invoice": "बिल", "g2b.est": "अंदाज", "g2b.adv": "ॲडव्हान्स", "g2b.due": "बाकी रक्कम", "g2b.call": "कॉल करा", "g2b.e.noPhone": "या ग्राहकाचा फोन नंबर नाही", "g2b.new": "नवीन जॉब कार्ड", "g2b.f.open": "चालू", "g2b.f.all": "सर्व", "g2b.none": "येथे एकही जॉब कार्ड नाही", "g2b.noneSub": "ग्राहक दुरुस्ती किंवा सर्व्हिससाठी डिव्हाइस देईल तेव्हा जॉब कार्ड बनवा.", "g2b.date": "तारीख", "g2b.cust": "ग्राहक", "g2b.phone": "फोन", "g2b.problem": "समस्या", "g2b.acc": "सोबत मिळालेल्या वस्तू", "g2b.tech": "टेक्निशियन", "g2b.notes": "टीप", "g2b.partsSvc": "वापरलेले पार्ट्स आणि सर्व्हिस चार्ज", "g2b.totBefore": "एकूण (GST पूर्वी)", "g2b.partsOut": "जॉब चालू असेपर्यंत पार्ट्स स्टॉकमधून बाहेर राहतात; बिल झाल्यावर बिल ते घेते.", "g2b.noParts": "अजून पार्ट्स किंवा सर्व्हिस चार्ज नाहीत", "g2b.invTot": "बिलाची एकूण रक्कम", "g2b.advAdj": "ॲडव्हान्स वजा केला", "g2b.invGone": "या जॉब कार्डवरून बनवलेले बिल हटवले गेले.", "g2b.setSt": "स्थिती बदला", "g2b.slipA4": "जॉब स्लिप (A4)", "g2b.slipTh": "जॉब स्लिप (थर्मल)", "g2b.waBtn": "WhatsApp वर स्थिती", "g2b.toInv": "बिल बनवा", "g2b.edit": "बदला", "g2b.history": "इतिहास", "g2b.cancelQ": "हे जॉब कार्ड रद्द करायचे? पार्ट्स स्टॉकमध्ये परत जातील. ॲडव्हान्स परत करण्यासाठी पेमेंट आउट नोंद करा.", "g2b.st.cancel": "रद्द", "g2b.editTitle": "जॉब कार्ड बदला", "g2b.newCust": "— नवीन ग्राहक —", "g2b.custName": "ग्राहकाचे नाव", "g2b.devPh": "उदा. Redmi Note 13, LG वॉशिंग मशीन", "g2b.serialImei": "सिरीयल नं. / IMEI", "g2b.accPh": "उदा. चार्जर, बॅक कव्हर, सिम ट्रे", "g2b.cash": "रोख", "g2b.bank": "बँक / UPI", "g2b.parts": "वापरलेले पार्ट्स", "g2b.qty": "प्रमाण", "g2b.rate": "दर", "g2b.addPart": "पार्ट जोडा", "g2b.svcCh": "सर्व्हिस चार्ज", "g2b.svcDesc": "वर्णन", "g2b.addSvc": "सर्व्हिस चार्ज जोडा", "g2b.saveT": "जॉब कार्ड सेव्ह करा", "g2b.create": "जॉब कार्ड बनवा", "g2b.noItems": "माल नाही", "g2b.svcDef": "सर्व्हिस चार्ज", "g2b.st.recv": "मिळाले", "g2b.st.diag": "तपासणी सुरू", "g2b.st.wait": "पार्ट्सची प्रतीक्षा", "g2b.st.ready": "तयार", "g2b.st.deliv": "दिले"}, "gu": {"g2b.jobs": "જોબ કાર્ડ", "g2b.lookup": "સીરિયલ / IMEI શોધ", "g2b.serial": "સીરિયલ નં.", "g2b.e.chars": "{0}: ફક્ત અક્ષરો, અંકો અને - . / _ (વધુમાં વધુ 40)", "g2b.e.imei": "IMEI {0} સાચો નથી (15 અંક, ચેક અંક મળવો જોઈએ)", "g2b.st.in": "સ્ટોકમાં", "g2b.st.sold": "વેચાઈ ગયું", "g2b.st.ret": "પાછું આવ્યું (ક્રેડિટ નોટ) — સ્ટોકમાં", "g2b.st.pret": "સપ્લાયરને પાછું", "g2b.st.used": "જોબ કાર્ડમાં વપરાયું", "g2b.w.notOurs": "અમે વેચ્યું નથી (વૉરંટી રેકોર્ડ નથી)", "g2b.w.noWarr": "અમે {0} એ વેચ્યું ({1}) — વૉરંટી નક્કી નથી", "g2b.w.in": "{0} સુધી વૉરંટીમાં — {1} એ વેચ્યું ({2})", "g2b.w.out": "વૉરંટી {0} એ પૂરી — {1} એ વેચ્યું ({2})", "g2b.e.whole": "{0}: સીરિયલવાળા માલનો જથ્થો પૂરો આંકડો હોવો જોઈએ", "g2b.e.pick": "{0}: {1} સીરિયલ / IMEI નંબર પસંદ કરો ({2} પસંદ કર્યા)", "g2b.e.count": "{0}: {1} સીરિયલ / IMEI નંબર લખો, દરેક નંગ માટે એક ({2} લખ્યા)", "g2b.e.dup": "{0} બે વાર લખાયો છે", "g2b.e.inStock": "{0} ({1}) પહેલેથી સ્ટોકમાં છે", "g2b.e.sold": "{0} પહેલેથી વેચાઈ ગયું છે ({1})", "g2b.e.notIn": "{0} ({1}) સ્ટોકમાં નથી", "g2b.e.notSold": "{0} ({1}) વેચાયું નહોતું — તે વેચાણ પરતમાં આવી શકે નહીં", "g2b.pick": "સ્ટોકમાંથી પસંદ કરો", "g2b.onePer": "દરેક લાઇનમાં એક, સ્કેન કે પેસ્ટ કરો", "g2b.srPh": "સ્કેન કરો કે લખો, દરેક લાઇનમાં એક", "g2b.noneInStock": "સ્ટોકમાં કોઈ સીરિયલ નંબર નથી", "g2b.srSearch": "શોધો કે સ્કેન કરો", "g2b.selected": "પસંદ કરેલા", "g2b.done": "થઈ ગયું", "g2b.e.notIn2": "{0} સ્ટોકમાં નથી", "g2b.track": "સીરિયલ નંબર રાખો", "g2b.trackSub": "દરેક ખરીદીમાં દરેક નંગનો એક સીરિયલ / IMEI; દરેક વેચાણમાં તે પસંદ કરો", "g2b.imeiOpt": "IMEI નામ આપો (15 અંક, ચેક અંક તપાસાશે)", "g2b.openSer": "શરૂઆતના સ્ટોકના સીરિયલ નંબર (દરેક લાઇનમાં એક)", "g2b.warr": "વૉરંટી (મહિના)", "g2b.e.warr": "વૉરંટી 0–120 મહિના હોવી જોઈએ", "g2b.e.both": "બેચ કે સીરિયલ નંબરમાંથી એક જ પસંદ કરો, બંને નહીં", "g2b.e.open": "શરૂઆતનો સ્ટોક {0} છે પણ {1} સીરિયલ નંબર લખ્યા છે", "g2b.w.inS": "વૉરંટીમાં", "g2b.w.outS": "પૂરી", "g2b.item": "માલ", "g2b.purBill": "ખરીદી બિલ અને સપ્લાયર", "g2b.opening": "શરૂઆતનો સ્ટોક", "g2b.saleBill": "વેચાણ બિલ અને ગ્રાહક", "g2b.saleDate": "વેચાણની તારીખ", "g2b.warrEnd": "વૉરંટી પૂરી થવાની તારીખ", "g2b.retVia": "ક્રેડિટ નોટથી પાછું", "g2b.tabFind": "શોધો", "g2b.tabWarr": "વૉરંટી પૂરી થનાર (30 દિવસ)", "g2b.find": "શોધો", "g2b.notFound": "\"{0}\" સાથે મળતો કોઈ સીરિયલ / IMEI નથી", "g2b.findHelp": "સીરિયલ / IMEI નંબર લખો કે સ્કેન કરો — ક્યાંથી આવ્યું, કોણે ખરીદ્યું અને વૉરંટી જુઓ.", "g2b.st.retS": "પાછું આવ્યું", "g2b.warrHelp": "વેચાયેલો માલ જેની વૉરંટી {0} થી {1} વચ્ચે પૂરી થશે.", "g2b.daysLeft": "{0} દિવસ બાકી", "g2b.noWarr": "આગામી 30 દિવસમાં કોઈ વૉરંટી પૂરી થતી નથી", "g2b.e.cust": "ગ્રાહકનું નામ લખો", "g2b.e.phone": "ગ્રાહકનો ફોન લખો", "g2b.e.phoneBad": "ફોન 10 અંકનો હોવો જોઈએ", "g2b.e.device": "ડિવાઇસ / માલ લખો", "g2b.e.problem": "સમસ્યા લખો", "g2b.e.date": "તારીખ પસંદ કરો", "g2b.e.amt": "રકમ માઇનસમાં ન હોઈ શકે", "g2b.e.part": "દરેક પાર્ટ માટે માલ પસંદ કરો", "g2b.e.partQty": "{0} નો જથ્થો લખો", "g2b.e.svcDesc": "સર્વિસનું વર્ણન લખો", "g2b.e.svcAmt": "{0} ની રકમ લખો", "g2b.e.role": "તમારી ભૂમિકા માટે મંજૂરી નથી", "g2b.e.invoiced": "આ જોબ કાર્ડનું બિલ બની ગયું છે — તે બદલી શકાશે નહીં", "g2b.e.nf": "જોબ કાર્ડ મળ્યું નહીં", "g2b.e.flow": "આ સ્થિતિ બદલવાની મંજૂરી નથી", "g2b.e.cancelParts": "આ જોબ પર પાર્ટ્સ અપાયા છે — રદ કરવા માલિક / મેનેજરને કહો", "g2b.e.delInv": "આ જોબ કાર્ડનું બિલ બન્યું છે — પહેલાં બિલ કાઢો", "g2b.delQ": "આ જોબ કાર્ડ કાઢવું છે? તેની એડવાન્સ રસીદ અને પાર્ટ્સ એન્ટ્રી પણ કઢાશે.", "g2b.delete": "કાઢો", "g2b.deleted": "જોબ કાર્ડ કાઢી નાખ્યું", "g2b.e.cancelled": "આ જોબ કાર્ડ રદ છે", "g2b.e.nothing": "પહેલાં પાર્ટ્સ કે સર્વિસ ચાર્જ ઉમેરો", "g2b.jobCard": "જોબ કાર્ડ", "g2b.device": "ડિવાઇસ / માલ", "g2b.status": "સ્થિતિ", "g2b.wa.ready": "તમારું ડિવાઇસ તૈયાર છે. કૃપા કરીને આ જોબ કાર્ડ નંબર સાથે લઈ જાઓ.", "g2b.wa.wait": "અમે પાર્ટ્સની રાહ જોઈએ છીએ. તૈયાર થાય ત્યારે જણાવીશું.", "g2b.wa.deliv": "આપી દીધું. તમારા વ્યવસાય બદલ આભાર!", "g2b.wa.cancel": "આ જોબ રદ કરવામાં આવ્યો છે.", "g2b.invoice": "બિલ", "g2b.est": "અંદાજ", "g2b.adv": "એડવાન્સ", "g2b.due": "બાકી રકમ", "g2b.call": "કૉલ કરો", "g2b.e.noPhone": "આ ગ્રાહકનો ફોન નંબર નથી", "g2b.new": "નવું જોબ કાર્ડ", "g2b.f.open": "ચાલુ", "g2b.f.all": "બધા", "g2b.none": "અહીં કોઈ જોબ કાર્ડ નથી", "g2b.noneSub": "ગ્રાહક રિપેર કે સર્વિસ માટે ડિવાઇસ આપે ત્યારે જોબ કાર્ડ બનાવો.", "g2b.date": "તારીખ", "g2b.cust": "ગ્રાહક", "g2b.phone": "ફોન", "g2b.problem": "સમસ્યા", "g2b.acc": "સાથે મળેલો સામાન", "g2b.tech": "ટેક્નિશિયન", "g2b.notes": "નોંધ", "g2b.partsSvc": "વપરાયેલા પાર્ટ્સ અને સર્વિસ ચાર્જ", "g2b.totBefore": "કુલ (GST પહેલાં)", "g2b.partsOut": "જોબ ચાલુ રહે ત્યાં સુધી પાર્ટ્સ સ્ટોકમાંથી બહાર રહે છે; બિલ બને ત્યારે બિલ તે લઈ લે છે.", "g2b.noParts": "હજી કોઈ પાર્ટ્સ કે સર્વિસ ચાર્જ નથી", "g2b.invTot": "બિલની કુલ રકમ", "g2b.advAdj": "એડવાન્સ બાદ કર્યો", "g2b.invGone": "આ જોબ કાર્ડમાંથી બનેલું બિલ કાઢી નખાયું.", "g2b.setSt": "સ્થિતિ બદલો", "g2b.slipA4": "જોબ સ્લિપ (A4)", "g2b.slipTh": "જોબ સ્લિપ (થર્મલ)", "g2b.waBtn": "WhatsApp પર સ્થિતિ", "g2b.toInv": "બિલ બનાવો", "g2b.edit": "બદલો", "g2b.history": "ઇતિહાસ", "g2b.cancelQ": "આ જોબ કાર્ડ રદ કરવું છે? પાર્ટ્સ સ્ટોકમાં પાછા જશે. એડવાન્સ પાછો આપવા પેમેન્ટ આઉટ એન્ટ્રી કરો.", "g2b.st.cancel": "રદ", "g2b.editTitle": "જોબ કાર્ડ બદલો", "g2b.newCust": "— નવો ગ્રાહક —", "g2b.custName": "ગ્રાહકનું નામ", "g2b.devPh": "દા.ત. Redmi Note 13, LG વૉશિંગ મશીન", "g2b.serialImei": "સીરિયલ નં. / IMEI", "g2b.accPh": "દા.ત. ચાર્જર, બેક કવર, સિમ ટ્રે", "g2b.cash": "રોકડ", "g2b.bank": "બેંક / UPI", "g2b.parts": "વપરાયેલા પાર્ટ્સ", "g2b.qty": "જથ્થો", "g2b.rate": "ભાવ", "g2b.addPart": "પાર્ટ ઉમેરો", "g2b.svcCh": "સર્વિસ ચાર્જ", "g2b.svcDesc": "વર્ણન", "g2b.addSvc": "સર્વિસ ચાર્જ ઉમેરો", "g2b.saveT": "જોબ કાર્ડ સેવ કરો", "g2b.create": "જોબ કાર્ડ બનાવો", "g2b.noItems": "કોઈ માલ નથી", "g2b.svcDef": "સર્વિસ ચાર્જ", "g2b.st.recv": "મળ્યું", "g2b.st.diag": "તપાસ ચાલુ", "g2b.st.wait": "પાર્ટ્સની રાહ", "g2b.st.ready": "તૈયાર", "g2b.st.deliv": "આપી દીધું"}};
+Object.assign(I18N_EN, I18N_EN_G2B); ['hi', 'mr', 'gu'].forEach(L => Object.assign(I18N[L], I18N_G2B[L]));
 function lang() { try { const l = localStorage.getItem('erpLang'); return l && I18N[l] ? l : 'en'; } catch (e) { return 'en'; } }
 function setLang(l) { try { if (l && I18N[l]) localStorage.setItem('erpLang', l); else localStorage.removeItem('erpLang'); } catch (e) { } document.documentElement.lang = lang(); }
 function invLang() { try { const l = localStorage.getItem('erpInvLang'); return l && I18N[l] ? l : 'en'; } catch (e) { return 'en'; } }
 function setInvLang(l) { try { if (l && I18N[l]) localStorage.setItem('erpInvLang', l); else localStorage.removeItem('erpInvLang'); } catch (e) { } }
 function t(key, fb, L) { L = L || lang(); if (L !== 'en') { const d = I18N[L]; if (d && d[key]) return d[key]; } return fb != null ? fb : (I18N_EN[key] != null ? I18N_EN[key] : key); }
 // English text -> key (invoice and language-name keys are used only by name)
-const I18N_REV = (() => { const m = new Map(); Object.entries(I18N_EN).forEach(([k, en]) => { if (/^(inv|lang|mon|monF|wa|ps|g1)\./.test(k) || en.includes('{0}') || en.includes('\n') || m.has(en)) return; m.set(en, k); }); return m; })();
+const I18N_REV = (() => { const m = new Map(); Object.entries(I18N_EN).forEach(([k, en]) => { if (/^(inv|lang|mon|monF|wa|ps|g1|g2b)\./.test(k) || en.includes('{0}') || en.includes('\n') || m.has(en)) return; m.set(en, k); }); return m; })();
 const I18N_PFX = [...I18N_REV.keys()].filter(s => s.length > 2).sort((a, b) => b.length - a.length);
 // placeholder entries: 'Payslip for {0}' -> regex; captured parts are translated too (or month-translated)
-const I18N_PH = Object.entries(I18N_EN).filter(([k, en]) => en.includes('{0}') && !/^(wa|ps|inv|lang|g1)\./.test(k) && !en.includes('\n'))
+const I18N_PH = Object.entries(I18N_EN).filter(([k, en]) => en.includes('{0}') && !/^(wa|ps|inv|lang|g1|g2b)\./.test(k) && !en.includes('\n'))
   .map(([k, en]) => [new RegExp('^' + en.split(/(\{\d\})/).map(x => /^\{\d\}$/.test(x) ? '(.+?)' : x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$'), k, (en.match(/\{\d\}/g) || []).map(x => +x[1])]).sort((a, b) => b[0].source.length - a[0].source.length);
 function tf(key, en, ...a) { return String(t(key, en)).replace(/\{(\d)\}/g, (m, i) => a[+i] != null ? a[+i] : m); }
 // month names in on-screen dates only (a digit must be next to the month, so "May Traders" is untouched)
@@ -1178,7 +1181,7 @@ function route() {
       case 'partyf': return vPartyForm(b, q);
       case 'p': return vLedger(b);
       case 'new': return vVoucherForm(b, null, q);
-      case 'edit': { const v = vch(b); if (!v) return go('bill'); if (v.entries) return vAcvForm(v.type, v); if (VT[v.type].lines) return vVoucherForm(v.type, v, q); if (v.type === 'payin' || v.type === 'payout') return vPayForm(v.type, v, q); if (v.type === 'exp') return vExpForm(v); if (v.type === 'prod') return vProdForm(v); if (v.type === 'stx') return vStxForm(v); return; }
+      case 'edit': { const v = vch(b); if (!v) return go('bill'); if (v.type === 'prod' && v.jobId && jobById(v.jobId)) { replaceTo('jobs/' + v.jobId); return vJob(v.jobId); } if (v.entries) return vAcvForm(v.type, v); if (VT[v.type].lines) return vVoucherForm(v.type, v, q); if (v.type === 'payin' || v.type === 'payout') return vPayForm(v.type, v, q); if (v.type === 'exp') return vExpForm(v); if (v.type === 'prod') return vProdForm(v); if (v.type === 'stx') return vStxForm(v); return; }
       case 'v': return vView(b);
       case 'pay': return vPayForm(b, null, q);
       case 'exp': return b === 'new' ? vExpForm(null) : vExpList();
@@ -1214,6 +1217,9 @@ function route() {
       case 'loan': return b === 'new' ? vLoanForm(q) : vLoan(b);
       case 'pos': return vPosScreen(b);
       case 'recurring': return vRecurring(b, c);
+      case 'jobs': return vJobs(b, c, q);
+      case 'jobedit': return vJobForm(b);
+      case 'serials': return vSerials(q);
       default: go('home');
     }
   } catch (e) { console.warn(e); $('#main').innerHTML = emptyBox('⚠️', 'Something went wrong', esc(e.message)); }
@@ -1404,13 +1410,14 @@ function vItemForm(id, q) {
   let hist = '';
   if (!isNew && !svc) {
     const mv = [];
-    S.vouchers.forEach(v => { const t = VT[v.type]; if (t.lines && t.stock) v.lines.forEach(l => { if (l.itemId === it.id) mv.push({ v, q: t.stock * num(l.qty) }); }); if (v.type === 'prod') { if (v.outItem === it.id) mv.push({ v, q: num(v.outQty) }); (v.lines || []).forEach(l => { if (l.itemId === it.id) mv.push({ v, q: -num(l.qty) }); }); } });
+    S.vouchers.forEach(v => { const t = VT[v.type]; if (t.lines && t.stock) v.lines.forEach(l => { if (l.itemId === it.id) mv.push({ v, q: t.stock * num(l.qty) }); }); if (v.type === 'prod') { if (v.outItem === it.id && !v.jobId) mv.push({ v, q: num(v.outQty) }); (v.lines || []).forEach(l => { if (l.itemId === it.id) mv.push({ v, q: -num(l.qty) }); }); } });
     mv.sort((a, b) => vSort(a.v, b.v));
     hist = `<div class="grid2"><div class="stat ${st < 0 ? 'r' : 'b'}"><div class="l">Current Stock</div><div class="v" id="curStock">${qf(st)} ${esc(it.unit)}</div></div>${can('cost') ? `<div class="stat"><div class="l">Stock Value</div><div class="v">${inr(st * num(it.purchaseRate))}</div></div>` : ''}</div>
     ${dcOutItem(it.id) > 1e-9 ? `<div class="card" id="itemDcOut" style="font-size:13px"><div class="kv"><span>Out on challan</span><b>${qf(dcOutItem(it.id))} ${esc(it.unit)}</b></div><div class="kv"><span>In hand</span><b>${qf(r2(st - dcOutItem(it.id)))} ${esc(it.unit)}</b></div></div>` : ''}
     ${gdMulti() ? `<div class="card" id="itemGd" style="font-size:13px">${(() => { const m = gdStock().get(it.id) || new Map(); return gdList().map(g => `<div class="kv"><span>${esc(g.name)}</span><b>${qf(r2(m.get(g.id) || 0))} ${esc(it.unit)}</b></div>`).join(''); })()}</div>` : ''}
     ${isBatch(it) ? `<div class="sect">Batches</div><div class="card" id="itemBatch" style="font-size:13px">${(() => { const rs = batchStock(it.id).filter(r => Math.abs(r.qty) > 1e-9); return rs.length ? rs.map(r => `<div class="kv"><span>${esc(batchLbl(r.batch))}${r.exp ? ` <span class="mu">· Exp ${fd(r.exp)}</span>` : ''}${gdMulti() ? ` <span class="mu">· ${esc(gdName(r.godown))}</span>` : ''}</span><b>${qf(r.qty)} ${esc(it.unit)}</b></div>`).join('') : '<span class="mu">No stock</span>'; })()}<div class="btns" style="margin-top:6px"><button class="btn ghost sm" onclick="go('r/bstock')">Batch-wise Stock Report</button></div></div>` : ''}
     ${(() => { const n = boms().filter(b => b.itemId === it.id).length, u = boms().filter(b => (b.lines || []).some(l => l.itemId === it.id)).length; return n || u || (it.type || 'finished') === 'finished' ? `<div class="btns" style="margin-bottom:10px"><button class="btn ghost sm" id="itemBom" onclick="go('boms?item=${it.id}')">🧾 BOMs (${n})</button>${u ? `<span class="mu" style="font-size:12px;align-self:center">Used in ${u} BOM${u === 1 ? '' : 's'}</span>` : ''}</div>` : ''; })()}
+    ${isSer(it) ? serItemCard(it) : ''}
     <div class="sect">Stock Movement</div><div class="list">${mv.length ? mv.slice(0, 50).map(m => `<div class="row" onclick="go('v/${m.v.id}')"><div class="m"><div class="t">${esc(VT[m.v.type].hi)} · ${esc(m.v.no)}</div><div class="s">${fd(m.v.date)} · ${esc(vParty(m.v))}</div></div><div class="rt a ${m.q < 0 ? 'rd' : 'gr'}">${m.q > 0 ? '+' : ''}${qf(m.q)}</div></div>`).join('') : emptyBox('📭', 'No movement yet', '')}</div>`;
   }
   $('#main').innerHTML = `${hist}<div class="sect">${isNew ? 'Item Details' : 'Edit Item'}</div><div class="card">
@@ -1423,11 +1430,13 @@ function vItemForm(id, q) {
   <div class="f2" id="i_stockBox" style="display:${svc ? 'none' : 'grid'}"><div class="f"><label>Opening Stock${gdMulti() ? ' (total)' : ''}</label><input id="i_openStock" inputmode="decimal" value="${it.openStock ?? ''}"${gdMulti() ? ' readonly' : ''}></div><div class="f"><label>Low Stock Alert</label><input id="i_lowStock" inputmode="decimal" value="${it.lowStock ?? ''}"></div></div>
   ${gdMulti() ? `<div id="i_gdBox" style="display:${svc ? 'none' : 'block'}"><div class="lb" style="margin-bottom:4px">Opening stock per godown</div><div class="f2">${(() => { const om = gdOpen(it); return gdList().map(g => `<div class="f"><label>${esc(g.name)}</label><input data-ogd="${esc(g.id)}" inputmode="decimal" value="${om.has(g.id) ? r2(om.get(g.id)) : ''}" placeholder="0"></div>`).join(''); })()}</div></div>` : ''}
   <div id="i_batchBox" style="display:${svc ? 'none' : 'block'}"><label class="ck"><input type="checkbox" id="i_batch" ${it.batch ? 'checked' : ''}> <span>Track batches <span class="mu" style="font-size:12.5px">(batch no, mfg and expiry date on every purchase; pick the batch on every sale)</span></span></label></div>
+  ${itemSerHTML(it, svc)}
   <div class="f"><label>Barcode / SKU <span class="mu" style="font-weight:400">(optional)</span></label><div style="display:flex;gap:8px"><input id="i_barcode" value="${esc(it.barcode || '')}" placeholder="Scan, type or generate" autocomplete="off" style="flex:1"><button type="button" class="btn ghost sm" id="i_bcGen">Generate</button></div></div>
   <div class="f"><label>Category</label><input id="i_category" list="catl" value="${esc(it.category)}"><datalist id="catl">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
   ${isNew ? '' : `<button class="btn ghost full" id="i_lbl" style="margin-bottom:8px" onclick="go('labels?item=${it.id}')">🏷 Print barcode labels</button><button class="btn dan full" onclick="delItem('${it.id}')">Delete Item</button>`}</div>`;
   $('#i_bcGen').onclick = () => { $('#i_barcode').value = bcNext(); };
-  $('#i_type').onseg = t => { $('#i_hsnL').textContent = t === 'service' ? 'SAC Code' : 'HSN Code'; $('#i_stockBox').style.display = t === 'service' ? 'none' : 'grid'; const gb = $('#i_gdBox'); if (gb) gb.style.display = t === 'service' ? 'none' : 'block'; $('#i_batchBox').style.display = t === 'service' ? 'none' : 'block'; };
+  $('#i_type').onseg = t => { $('#i_hsnL').textContent = t === 'service' ? 'SAC Code' : 'HSN Code'; $('#i_stockBox').style.display = t === 'service' ? 'none' : 'grid'; const gb = $('#i_gdBox'); if (gb) gb.style.display = t === 'service' ? 'none' : 'block'; $('#i_batchBox').style.display = t === 'service' ? 'none' : 'block'; const sx = $('#i_serBox'); if (sx) sx.style.display = t === 'service' ? 'none' : 'block'; };
+  itemSerBind();
   const ogSum = () => r2($$('#i_gdBox [data-ogd]').reduce((a, x) => a + num(x.value), 0));
   $$('#i_gdBox [data-ogd]').forEach(x => x.oninput = () => { $('#i_openStock').value = ogSum(); });
   const sb = document.createElement('div'); sb.className = 'savebar'; sb.id = 'fab'; sb.innerHTML = `<button class="btn full" id="saveItem">Save</button>`; document.body.appendChild(sb);
@@ -1439,6 +1448,7 @@ function vItemForm(id, q) {
     r.gst = num(segVal('i_gst')); r.cess = num($('#i_cess').value); r.openStock = r.type === 'service' ? 0 : num($('#i_openStock').value);
     if (gdMulti()) { if (r.type === 'service') delete r.openGd; else { r.openGd = {}; $$('#i_gdBox [data-ogd]').forEach(x => { if (num(x.value)) r.openGd[x.dataset.ogd] = num(x.value); }); r.openStock = ogSum(); } } r.lowStock = r.type === 'service' ? 0 : num($('#i_lowStock').value); r.category = $('#i_category').value.trim();
     if (r.type !== 'service' && $('#i_batch').checked) r.batch = true; else delete r.batch;
+    { const se = itemSerRead(r); if (se) return toast(se); }
     const bc = $('#i_barcode').value.trim(); if (bc) { const be = bcErr(bc); if (be) return toast(be); const tk = bcTaken(bc, r.id); if (tk) return toast(`Barcode already used by "${tk.name}"`); r.barcode = bc; } else delete r.barcode;
     await saveRec('items', r); toast('Item saved ✓');
     if (q.ret === '1' && window.PENDING_ITEM_CB) { window.PENDING_RESULT = { cb: window.PENDING_ITEM_CB, r }; window.PENDING_ITEM_CB = null; goBack(); return; }
@@ -1536,6 +1546,7 @@ function scanHTML() {
 }
 function scanCode(code) { // -> 'added' | 'qty' | 'unknown' | ''
   code = String(code || '').trim(); if (!code || !F) return '';
+  if (!bcFind(code) && serScanFind(code)) return serScan(code); // a serial / IMEI in stock
   const it = bcFind(code);
   if (!it) { F.scanMsg = `No item with barcode "${code}"`; const m = $('#vf_scanMsg'); if (m) m.textContent = F.scanMsg; toast(F.scanMsg); return 'unknown'; }
   const n0 = F.v.lines.length, q0 = F.v.lines.reduce((s, l) => s + (l.itemId === it.id ? num(l.qty) : 0), 0);
@@ -1570,7 +1581,7 @@ function rcptHTML(v, size) {
   const row = (a, b, cls = '') => `<div class="rr${cls ? ' ' + cls : ''}"><span>${a}</span><span>${b}</span></div>`;
   const rates = new Map(); v.lines.forEach(l => { const k = num(l.gst); const r = rates.get(k) || { tx: 0, t: 0 }; r.tx += num(l.taxable); r.t += num(l.c) + num(l.s) + num(l.i); rates.set(k, r); });
   const due = r2(v.total - num(v.paid) - num(v.tds)), upi = String(c.upiId || '').trim(), foot = String(c.rcptFooter || '').trim() || 'Thank you! Visit again.';
-  const lines = v.lines.map(l => `<div class="ri"><div>${esc(l.name)}</div>${row(`${qf(l.qty)} ${esc(l.unit)} × ${nfa(l.rate)}${num(l.disc) ? ` −${num(l.disc)}%` : ''}`, nfa(l.taxable))}</div>`).join('');
+  const lines = v.lines.map(l => `<div class="ri"><div>${esc(l.name)}${(l.serials || []).length ? `<br><small>${esc(serLbl(item(l.itemId)))}: ${esc(l.serials.join(', '))}</small>` : ''}</div>${row(`${qf(l.qty)} ${esc(l.unit)} × ${nfa(l.rate)}${num(l.disc) ? ` −${num(l.disc)}%` : ''}`, nfa(l.taxable))}</div>`).join('');
   const hmm = Math.round(95 + v.lines.length * 9 + (st ? rates.size * 4 + 16 : 0) + (upi ? 5 : 0) + (p ? 5 : 0) + Math.ceil(foot.length / cw) * 4 + (num(v.paid) ? 10 : 0) + (v.ctr ? 4 * ((v.ctr.pays || []).length + (v.ctr.tend != null ? 2 : 0)) : 0));
   return `<style>@media print{@page{size:${size}mm ${hmm}mm;margin:0}}</style><div class="rcpt w${size}" data-size="${size}" style="width:${wmm}mm">
   <div class="rc">${esc(c.name)}</div>${c.address || c.city ? `<div class="rs">${esc([String(c.address || '').split('\n')[0], c.city].filter(Boolean).join(', '))}</div>` : ''}${c.phone ? `<div class="rs">Ph: ${esc(c.phone)}</div>` : ''}${isGstCo() && c.gstin ? `<div class="rs">GSTIN: ${esc(c.gstin)}</div>` : ''}
@@ -1691,6 +1702,7 @@ function vPosScreen(sub) {
 function posEnter(code) {
   code = String(code || '').trim(); if (!code) return; posF();
   const qi = $('#pos_q');
+  if (!bcFind(code) && serScanFind(code)) { scanCode(code); if (qi) qi.value = ''; POS.q = ''; posDrawGrid(); return; }
   if (bcFind(code)) { scanCode(code); if (qi) qi.value = ''; POS.q = ''; posDrawGrid(); return; }
   const m = S.items.filter(i => (i.name + ' ' + (i.barcode || '')).toLowerCase().includes(code.toLowerCase()));
   if (m.length === 1) { addLine(m[0]); const s = $('#vf_scanMsg'); if (s) s.textContent = `${m[0].name} ✓`; if (qi) qi.value = ''; POS.q = ''; posDrawGrid(); return; }
@@ -1703,7 +1715,7 @@ function posDrawGrid() {
   $$('.posT', g).forEach(el => { const go1 = () => { const it = item(el.dataset.it); if (it) { posF(); addLine(it); } }; el.onclick = go1; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go1(); } }; });
 }
 function posLineHTML(l, i) {
-  const canR = posCanRate(), sub = [l.batch !== undefined && isBatch(item(l.itemId)) ? 'Batch ' + batchLbl(l.batch) : '', gdMulti() && !l.svc ? gdName(l.godown || 'main') : '', showTax(POS.v) ? 'GST ' + num(l.gst) + '%' : ''].filter(Boolean).join(' · ');
+  const canR = posCanRate(), sub = [l.batch !== undefined && isBatch(item(l.itemId)) ? 'Batch ' + batchLbl(l.batch) : '', gdMulti() && !l.svc ? gdName(l.godown || 'main') : '', showTax(POS.v) ? 'GST ' + num(l.gst) + '%' : '', isSer(item(l.itemId)) && (l.serials || []).length ? serLbl(item(l.itemId)) + ': ' + l.serials.join(', ') : ''].filter(Boolean).join(' · ');
   return `<div class="posLn" data-i="${i}"><div class="pn"><b data-noi18n>${esc(l.name)}</b>${sub ? `<div class="mu" style="font-size:11.5px">${esc(sub)}</div>` : ''}</div><button class="posX" data-prm="1" aria-label="Remove">×</button>
   <div class="posQ"><button type="button" data-pq="-1" aria-label="Less">−</button><input data-pk="qty" inputmode="decimal" value="${qf(l.qty)}" aria-label="${esc(PT('qty', 'Qty'))}"><button type="button" data-pq="1" aria-label="More">+</button></div>
   <div class="posRt posRate"><span class="lb">${PT('rate', 'Rate')}</span>${canR ? `<input data-pk="rate" inputmode="decimal" value="${num(l.rate)}">` : `<b class="prate">${nfa(l.rate)}</b>`}</div>
@@ -1746,6 +1758,7 @@ function posDrawCart() {
       posRecalc(); $('.pa', el).textContent = inr(l.amount);
     });
     $$('input[data-pk]', el).forEach(inp => inp.onchange = () => { if (inp.dataset.pk === 'qty' && num(l.qty) <= 0) { v.lines.splice(i, 1); posDrawCart(); } });
+    if (isSer(item(l.itemId))) { $$('[data-pq]', el).forEach(b => b.onclick = () => { if (+b.dataset.pq > 0) return serPickLine(i); (l.serials = l.serials || []).pop(); l.qty = l.serials.length; if (!l.qty) v.lines.splice(i, 1); posDrawCart(); }); const qi = $('input[data-pk="qty"]', el); if (qi) qi.readOnly = true; }
   });
   const bd = $('#pos_bd'); bd.oninput = () => { POS.bd.x = bd.value === '' ? 0 : num(bd.value); posRecalc(); };
   $('#pos_bdk').onseg = k => { POS.bd.k = k; posRecalc(); };
@@ -3182,7 +3195,7 @@ async function prFile(kind) {
 /* ================= More ================= */
 function vMore() {
   hdr('More', { right: searchBtn() });
-  const m = [['pos', '🧾', PT('short', 'POS / Counter')], ['recurring', '🔁', RT('short', 'Recurring bills')], ['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ['labels', '🏷', 'Barcode Labels'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ...(canPay() ? [['payroll', '👷', 'Payroll']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ...(can('reports') ? [['budget', '📊', 'Budgets'], ['cheques', '🧾', 'Cheque Register'], ['loans', '🏦', 'Loans / EMI']] : []), ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
+  const m = [['pos', '🧾', PT('short', 'POS / Counter')], ['recurring', '🔁', RT('short', 'Recurring bills')], ['jobs', '🛠', JT('jobs', 'Job cards')], ['serials', '🔢', JT('lookup', 'Serial / IMEI lookup')], ['reports', '📊', 'Reports'], ...(can('reports') ? [['compliance', '🗓', 'Compliance']] : []), ['exp', '💸', 'Expenses'], ['prod', '🏭', 'Production'], ['boms', '🧾', 'BOMs'], ['godowns', '🏬', 'Godowns'], ['labels', '🏷', 'Barcode Labels'], ...(can('masters') ? [['xl', '📥', 'Import / Export (Excel)']] : []), ...(canPay() ? [['payroll', '👷', 'Payroll']] : []), ['bill?f=quote', '📝', 'Quotations'], ['orders', '📑', 'Orders'], ['bill?f=pay', '💰', 'Payments'], ['bill?f=ret', '↩', 'Returns / CN / DN'], ...(taxMode() === 'regular' ? [['r/gstr1', '📤', 'GSTR-1'], ['r/gstr3b', '🧮', 'GSTR-3B'], ...(can('reports') ? [['gstr2b', '📥', 'GSTR-2B Match']] : [])] : taxMode() === 'composition' ? [['r/cmp08', '🧾', 'CMP-08']] : []), ['r/pl', '📈', 'Profit & Loss'], ['r/bs', '🏛', 'Balance Sheet'], ['accounts', '📚', 'Accounts'], ...(can('reports') ? [['fa', '🏗', 'Fixed Assets']] : []), ['r/tb', '⚖️', 'Trial Balance'], ['brs', '🏦', 'Bank Reconciliation'], ...(can('reports') ? [['budget', '📊', 'Budgets'], ['cheques', '🧾', 'Cheque Register'], ['loans', '🏦', 'Loans / EMI']] : []), ['tax', '💡', 'Tax Saving'], ['audit', '🕵', 'Audit Trail'], ...(mcCfg().on || S.pend.length ? [['approvals', '✅', 'Approvals' + (S.pend.filter(v => v.appr === 'pending').length ? ` (${S.pend.filter(v => v.appr === 'pending').length})` : '')]] : []), ...(can('query') ? [['queries', '💬', 'Queries' + (qOpen() ? ` (${qOpen()})` : '')]] : []), ...(caAcct() ? [['clients', '👥', 'My Clients']] : []), ['settings', '⚙️', 'Settings & Backup']];
   $('#main').innerHTML = `<div class="mgrid">${m.map(([h, i, l]) => `<button onclick="go('${h}')"><span class="i">${i}</span>${l}</button>`).join('')}</div>
   <div class="card"><h3>New Entry</h3><div class="btns"><button class="btn" onclick="go('new/sale')">+ Sales Invoice</button><button class="btn sec" onclick="go('new/purchase')">+ Purchase Bill</button><button class="btn ghost" onclick="go('new/quote')">+ Quotation</button></div></div>
   <div class="card"><div class="kv"><span>Business</span><b>${esc(co().name)}</b></div><div class="kv"><span>Tax mode</span><span id="moreTax">${TAXMODES.find(x => x[0] === taxMode())[1]}</span></div>${isGstCo() ? `<div class="kv"><span>GSTIN</span><span>${esc(co().gstin || '—')}</span></div>` : ''}<div class="kv"><span>Data</span><span>${S.items.length} items · ${S.parties.length} parties · ${S.vouchers.length} entries</span></div></div>`;
@@ -3208,7 +3221,7 @@ function vVoucherForm(type, existing, q) {
       v = { ...base(), partyId: src.partyId, walkName: src.walkName || '', lines: clone(src.lines), notes: type === 'sale' ? (src.notes || '') : '', incl: !!src.incl, pos: src.pos || '' };
       if (src.ship) v.ship = clone(src.ship);
       if (src.type === 'quote') v.fromQuote = src.id;
-      v.lines.forEach(l => { delete l.orderId; delete l.oline; delete l.lid; delete l.dcId; delete l.dline; }); // a copy never counts against an order or challan
+      v.lines.forEach(l => { delete l.orderId; delete l.oline; delete l.lid; delete l.dcId; delete l.dline; if (!(type === 'sret' && src.type === 'sale') && !(type === 'pret' && src.type === 'purchase')) delete l.serials; }); // a copy never counts against an order or challan
       if (isDc(type)) { v.purpose = src.purpose || 'approval'; v.notes = src.notes || ''; if (src.tr) v.tr = clone(src.tr); }
       if (isOrd(type)) { v.due = ''; v.notes = src.notes || ''; }
       if (NOTE_T.includes(type)) {
@@ -3239,6 +3252,7 @@ function vVoucherForm(type, existing, q) {
       v.no = nextNo(type, v.date);
     } else if (q.rd && type === 'sale' && recDraft(q.rd)) { // recurring draft opened in the normal sales form; saving it records the period
       const d = recDraft(q.rd); v = { ...base(), ...clone(d.v), id: 'rv_' + d.recId + '_' + d.key, recDraft: d.id }; v.no = nextNo(type, v.date);
+    } else if (q.job && type === 'sale' && jobById(q.job)) { v = jobInvV(jobById(q.job), base()); // job card -> invoice (parts + service charges)
     } else { v = base(); if (isDc(type)) v.purpose = 'approval'; v.no = nextNo(type, v.date); }
     F = { route, v, isNew: !existing, autoNo: !existing, open: {} };
   }
@@ -3358,7 +3372,7 @@ function lineHTML(l, i) {
   ${l.orderId && vch(l.orderId) ? `<div class="mu ordl" style="font-size:11.5px;margin:-2px 0 4px">Against ${esc(vch(l.orderId).no)}</div>` : ''}${l.dcId && vch(l.dcId) ? `<div class="mu dcl" style="font-size:11.5px;margin:-2px 0 4px">Against challan ${esc(vch(l.dcId).no)}</div>` : ''}
   <div class="f3"><div><div class="lb">Qty (${esc(l.unit)})</div><input data-k="qty" inputmode="decimal" value="${l.qty}"></div><div><div class="lb">Rate ₹</div><input data-k="rate" inputmode="decimal" value="${l.rate}"></div><div><div class="lb">Disc %</div><input data-k="disc" inputmode="decimal" value="${num(l.disc) || ''}" placeholder="0"></div></div>
   ${gdLine(l) ? `<div class="gdl" style="margin-top:6px"><div class="lb">Godown</div><select data-gd="1">${gdList().map(g => `<option value="${esc(g.id)}" ${g.id === (l.godown || 'main') ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>` : ''}
-  ${batchLineHTML(l, i)}
+  ${batchLineHTML(l, i)}${serLineHTML(l, i)}
   <div class="ft"><span class="lt">${lineFt(l)}</span><b class="la">${inr(l.amount)}</b></div></div>`;
 }
 function bLineKind(l) { const v = F && F.v; if (!v || l.svc || !isBatch(item(l.itemId))) return ''; const s = stkDir(v.type); return s > 0 ? 'in' : s < 0 ? 'out' : ''; }
@@ -3390,8 +3404,9 @@ function bindLine(el) {
   $$('input[data-bk]', el).forEach(inp => inp.oninput = () => { l[inp.dataset.bk] = inp.value; });
   const bi = $('input[data-bk="batch"]', el); if (bi) bi.onchange = () => { l.batch = bi.value.trim(); const mt = (batchMeta().get(l.itemId) || new Map()).get(l.batch); if (mt) { const mf = $('input[data-bk="mfg"]', el), ex = $('input[data-bk="exp"]', el); if (!l.mfg && mt.mfg) { l.mfg = mt.mfg; mf.value = mt.mfg; } if (!l.exp && mt.exp) { l.exp = mt.exp; ex.value = mt.exp; } } };
   const bs = $('select[data-bt]', el); if (bs) bs.onchange = () => { l.batch = bs.value; drawVForm(); };
+  serBindLine(el, l);
 }
-function addLine(it) {
+function addLine0(it) {
   const v = F.v, gd = gdMulti() && stkDir(v.type) && it.type !== 'service' ? (gdList().some(g => g.id === F.gd) ? F.gd : gdList()[0].id) : null;
   const bs = isBatch(it) ? stkDir(v.type) : 0; // batch items: a new line per batch (purchase) or the next FEFO batch (sale)
   let ex = gd || bs > 0 ? null : v.lines.find(l => l.itemId === it.id); // with godowns, a second line of the same item can come from another godown
@@ -3472,6 +3487,7 @@ async function saveVoucher() {
   for (const l of v.lines) { const k = bLineKind(l); if (!k) continue; const it = item(l.itemId);
     if (k === 'in') { l.batch = String(l.batch || '').trim(); if (!l.batch) { vfDraw(); return toast(`Enter the batch no for ${it.name}`); } if (l.mfg && l.exp && l.exp < l.mfg) return toast(`${it.name}: expiry date is before the manufacturing date`); if (!l.mfg) delete l.mfg; if (!l.exp) delete l.exp; }
     else { if (l.batch === undefined) l.batch = fefoPick(vfAvail(l), vfUsed(l, v.lines.indexOf(l)), vfPDate()); delete l.mfg; delete l.exp; } }
+  { const se = serErr(v, v.jobId ? ['ji_' + v.jobId] : []); if (se) { vfDraw(); return toast(se); } }
   const sg = v.ship && v.ship.gstin; if (sg && gstinErr(sg)) return toast('Ship-to ' + gstinErr(sg));
   if (v.ship && v.ship.pin && !/^\d{6}$/.test(v.ship.pin)) return toast('Ship-to PIN code must be 6 digits');
   if (v.tr && v.tr.id && v.tr.id.length !== 15) return toast('Transporter ID must be 15 characters');
@@ -3492,10 +3508,11 @@ async function saveVoucher() {
     if (ROLE() !== 'owner') return toast(`Expired batch: ${lst.join('; ')}. Only the Owner can sell an expired batch.`);
     if (!(await ask(`<b>Expired batch on this bill:</b><br><br>${lst.map(esc).join('<br>')}<br><br>Sell it anyway? This will be recorded in the audit trail.`, { ok: 'Yes, sell expired', cancel: 'Cancel', danger: true }))) return;
     expOv = lst.join('; '); } }
-  if (t.stock < 0) { const needs = new Map(); v.lines.forEach(l => needs.set(l.itemId, (needs.get(l.itemId) || 0) + num(l.qty))); const old = F.isNew ? null : vch(v.id); if (!(await stockWarn(needs, old))) return; if (!(await batchWarn(v.lines.filter(l => bLineKind(l) === 'out'), l => l.godown, old))) return; }
+  if (t.stock < 0) { const needs = new Map(); v.lines.forEach(l => needs.set(l.itemId, (needs.get(l.itemId) || 0) + num(l.qty))); const old = F.isNew ? (v.jobId && vch('ji_' + v.jobId)) || null : vch(v.id); if (!(await stockWarn(needs, old))) return; if (!(await batchWarn(v.lines.filter(l => bLineKind(l) === 'out'), l => l.godown, old))) return; }
   const rdId = v.recDraft; delete v.recDraft;
   await saveRec('vouchers', v); await bumpNo(v.type, v.no, v.date, v.type === 'sale' && v.nonGst);
   if (rdId) await recDraftDone(rdId, v);
+  if (v.jobId) await jobInvoiced(v);
   if (expOv) await audLog('Expired batch override', 'vouchers', v, `Owner confirmed sale of expired stock: ${expOv}`);
   if (v.fromQuote) { const qv = vch(v.fromQuote); if (qv && qv.converted !== v.id) { qv.converted = v.id; qv.convertedNo = v.no; await saveRec('vouchers', qv); } }
   toast(v.appr === 'pending' ? `${t.hi} ${v.no} saved — waiting for approval` : `${t.hi} ${v.no} saved ✓`);
@@ -3761,6 +3778,7 @@ function invoiceHTML(v, copy) {
 }
 function vView(id) {
   const v = vch(id); if (!v) return go('bill');
+  if (v.type === 'prod' && v.jobId && jobById(v.jobId)) { replaceTo('jobs/' + v.jobId); return vJob(v.jobId); } // parts-issue entry of a job card
   const t = VT[v.type];
   hdr(`${t.hi} ${v.no || ''}`, { back: true });
   let h = '';
@@ -3804,7 +3822,8 @@ function vView(id) {
   const cs = $('#copySel'); if (cs) cs.onchange = () => { const w = $('.inv-wrap'); const k = cs.value; w.innerHTML = invoiceHTML(v, k && k !== 'all' ? COPIES.find(x => x[0] === k)[1] : k === 'all' ? COPIES[0][1] : ''); fitInv(); };
   fitInv();
 }
-function invBatch(l) { if (l.batch === undefined || l.svc) return ''; const mt = (l.batch && (batchMeta().get(l.itemId) || new Map()).get(l.batch)) || {}, e = l.exp || mt.exp, m = l.mfg || mt.mfg; return `<div class="ib" style="font-size:10.5px;color:#555">Batch ${esc(batchLbl(l.batch))}${m ? ' · Mfg ' + fd(m) : ''}${e ? ' · Exp ' + fd(e) : ''}</div>`; }
+function invBatch(l) { return invBatch0(l) + invSer(l); }
+function invBatch0(l) { if (l.batch === undefined || l.svc) return ''; const mt = (l.batch && (batchMeta().get(l.itemId) || new Map()).get(l.batch)) || {}, e = l.exp || mt.exp, m = l.mfg || mt.mfg; return `<div class="ib" style="font-size:10.5px;color:#555">Batch ${esc(batchLbl(l.batch))}${m ? ' · Mfg ' + fd(m) : ''}${e ? ' · Exp ' + fd(e) : ''}</div>`; }
 function fitInv() { const w = $('.inv-wrap'); if (!w) return; const inv = $('.inv', w); inv.style.zoom = Math.min(1, (w.clientWidth - 2) / 680); }
 window.addEventListener('resize', fitInv);
 function printV(id, pdf) {
@@ -4230,7 +4249,7 @@ function taxOut() {
 /* ================= Production ================= */
 function vProdList() {
   hdr('Production', { back: true });
-  const list = S.vouchers.filter(v => v.type === 'prod').sort(vSort);
+  const list = S.vouchers.filter(v => v.type === 'prod' && !v.jobId).sort(vSort);
   $('#main').innerHTML = `<p class="mu" style="margin:0 4px 12px;font-size:13px">Use raw material → make finished goods. Stock of both updates automatically.</p><div class="list">${list.length ? list.map(vRow).join('') : emptyBox('🏭', 'No production entries yet', '', `<button class="btn" onclick="go('prod/new')">+ Production Entry</button>`)}</div>`;
   fabBtn(() => go('prod/new')); $('#fab').style.bottom = 'calc(16px + env(safe-area-inset-bottom))';
 }
@@ -7176,6 +7195,430 @@ function recSvcSheet(tp) {
 /* ---- Late fee & interest calculator ----
    Editable rule table, checked 13 Nov 2026 against the sources shown. Owners can override any figure in the app (settings.lateRules).
    Income-tax Act 2025 numbers, old 1961 Act numbers in brackets. Estimate — confirm with a CA. */
+/* ================= Part G2b: serial / IMEI numbers, warranty, job cards (service orders) =================
+   Serial numbers live on the bill lines (l.serials) of serial-tracked items (item.serial; item.imei = 15-digit Luhn check; item.warr = warranty months;
+   item.openSer = opening-stock serials). Status is worked out from the bills in date order (nothing stored): purchase = in stock, sale = sold,
+   sales return = returned (back in stock), purchase return = returned to supplier, job-card parts = used. Pending-approval bills count, rejected do not.
+   Job cards live in settings.jobs (synced with settings, like recurring bills). Parts used on an open job reduce stock through a hidden
+   parts-issue entry (type 'prod', id ji_<job>, jobId set, no accounts); "Convert to invoice" makes a normal sales invoice and removes that entry,
+   so stock is reduced once. Advance = a normal Payment Received entry (id ja_<job>) against the customer. compute()/stockAsOf()/postings() untouched. */
+const JT = (k, en) => t('g2b.' + k, en);
+const JTF = (k, en, ...a) => tf('g2b.' + k, en, ...a);
+let JOB_PARTY = '', JF = null;
+function isSer(it) { return !!(it && it.serial && it.type !== 'service'); }
+function serNorm(s) { return String(s == null ? '' : s).trim().toUpperCase().replace(/\s+/g, ''); }
+function serParse(txt) { return String(txt || '').split(/[\n,;\t]+/).map(serNorm).filter(Boolean); }
+function luhnOk(s) { s = String(s || ''); if (!/^\d{15}$/.test(s)) return false; let sum = 0; for (let i = 0; i < 15; i++) { let d = +s[14 - i]; if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; } sum += d; } return sum % 10 === 0; }
+function serLbl(it) { return it && it.imei ? 'IMEI' : JT('serial', 'Serial no.'); }
+function serBad(it, s) {
+  if (!s) return '';
+  if (s.length > 40 || !/^[A-Z0-9._\/-]+$/.test(s)) return JTF('e.chars', '{0}: only letters, digits and - . / _ (max 40)', s);
+  if (it && it.imei && !luhnOk(s)) return JTF('e.imei', 'IMEI {0} is not valid (15 digits, check digit must match)', s);
+  return '';
+}
+function serDir(v) { if (!v) return ''; if (v.type === 'purchase') return 'in'; if (v.type === 'sret') return 'ret'; if (v.type === 'sale') return 'out'; if (v.type === 'pret') return 'pout'; if (v.type === 'prod' && v.jobId) return 'job'; return ''; }
+const SER_OUT = new Set(['out', 'pout', 'job']);
+const serAvail = st => st === 'in' || st === 'ret';
+function addMonths(d, n) { const y = +d.slice(0, 4), m = +d.slice(5, 7) - 1 + Math.round(num(n)), dd = +d.slice(8, 10), yy = y + Math.floor(m / 12), mm = ((m % 12) + 12) % 12, last = new Date(yy, mm + 1, 0).getDate(); return `${yy}-${String(mm + 1).padStart(2, '0')}-${String(Math.min(dd, last)).padStart(2, '0')}`; }
+function warrEnd(saleDate, months) { months = Math.round(num(months)); return saleDate && months > 0 ? addDays(addMonths(saleDate, months), -1) : ''; }
+/* Map itemId\u0001serial -> { itemId, serial, st, ev: [{ k, v, date }] }; skip = Set of entry ids left out (the one being edited) */
+function serMap(skip) {
+  const m = new Map(), get = (iid, s) => { const k = iid + '\u0001' + s; let o = m.get(k); if (!o) { o = { itemId: iid, serial: s, st: '', ev: [] }; m.set(k, o); } return o; };
+  S.items.forEach(it => { if (!isSer(it)) return; (it.openSer || []).forEach(s => { const o = get(it.id, serNorm(s)); o.ev.push({ k: 'open', date: '' }); o.st = 'in'; }); });
+  const vs = [...S.vouchers, ...S.pend.filter(v => v.appr !== 'rejected')].filter(v => (!skip || !skip.has(v.id)) && serDir(v) && v.lines).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
+  for (const v of vs) { const d = serDir(v); for (const l of v.lines) { if (!l.serials || !l.serials.length || !isSer(item(l.itemId))) continue; for (const s0 of l.serials) { const o = get(l.itemId, serNorm(s0)); o.ev.push({ k: d, v, date: v.date }); o.st = d === 'in' ? 'in' : d === 'ret' ? 'ret' : d === 'out' ? 'sold' : d === 'pout' ? 'pret' : 'used'; } } }
+  return m;
+}
+function serInStock(itemId, skip) { const out = []; serMap(skip).forEach(o => { if (o.itemId === itemId && serAvail(o.st)) out.push(o.serial); }); return out.sort(); }
+function serRec(o) {
+  const last = k => { for (let i = o.ev.length - 1; i >= 0; i--) if (o.ev[i].k === k) return o.ev[i]; return null; };
+  const it = item(o.itemId), sa = last('out'), we = sa && o.st === 'sold' ? warrEnd(sa.date, it && it.warr) : '';
+  return { ...o, it, pu: last('in'), op: o.ev.find(e => e.k === 'open') || null, sa, rt: last('ret'), pr: last('pout'), jb: last('job'), we };
+}
+function serStTxt(st) { return { in: JT('st.in', 'In stock'), sold: JT('st.sold', 'Sold'), ret: JT('st.ret', 'Returned (credit note) — in stock'), pret: JT('st.pret', 'Returned to supplier'), used: JT('st.used', 'Used in job card') }[st] || st; }
+const SER_TAG = { in: 'g', sold: 'x', ret: 'w', pret: 'r', used: 'r' };
+function serFind(q) { q = serNorm(q); if (!q) return []; const out = []; serMap().forEach(o => { if (o.serial === q || (q.length >= 3 && o.serial.includes(q))) out.push(serRec(o)); }); return out.sort((a, b) => (b.serial === q) - (a.serial === q) || a.serial.localeCompare(b.serial)).slice(0, 30); }
+function serWarr(serial, d = today()) { const s = serNorm(serial); if (!s) return null; let r = null; serMap().forEach(o => { if (o.serial === s && o.st === 'sold') r = serRec(o); }); if (!r) return { ours: false }; return { ours: true, r, we: r.we, inW: !!r.we && r.we >= d }; }
+function serWarrTxt(w) {
+  if (!w) return '';
+  if (!w.ours) return JT('w.notOurs', 'Not sold by us (no warranty record)');
+  if (!w.we) return JTF('w.noWarr', 'Sold by us on {0} ({1}) — no warranty set', fd(w.r.sa.date), w.r.sa.v.no || '');
+  return w.inW ? JTF('w.in', 'In warranty till {0} — sold on {1} ({2})', fd(w.we), fd(w.r.sa.date), w.r.sa.v.no || '') : JTF('w.out', 'Warranty expired on {0} — sold on {1} ({2})', fd(w.we), fd(w.r.sa.date), w.r.sa.v.no || '');
+}
+function warrExpiring(d = today(), days = 30) { const to = addDays(d, days), out = []; serMap().forEach(o => { if (o.st !== 'sold') return; const r = serRec(o); if (r.we && r.we >= d && r.we <= to) out.push(r); }); return out.sort((a, b) => a.we.localeCompare(b.we) || a.serial.localeCompare(b.serial)); }
+/* bill check: count = qty, IMEI valid, not twice, purchase not already in stock, sale / purchase return / job only from stock, sales return only of a sold serial */
+function serErr(v, skipIds) {
+  const d = serDir(v); if (!d) return '';
+  const skip = new Set([v.id, ...(skipIds || [])].filter(Boolean)), seen = new Set(); let M = null;
+  for (const l of v.lines || []) {
+    const it = item(l.itemId); if (!isSer(it) || l.svc) { delete l.serials; continue; }
+    const L = (l.serials || []).map(serNorm).filter(Boolean); l.serials = L;
+    const q = num(l.qty);
+    if (Math.abs(q - Math.round(q)) > 1e-9) return JTF('e.whole', '{0}: qty must be a whole number for serial-numbered items', it.name);
+    if (L.length !== Math.round(q)) return SER_OUT.has(d) ? JTF('e.pick', '{0}: pick {1} serial / IMEI numbers (picked {2})', it.name, Math.round(q), L.length) : JTF('e.count', '{0}: enter {1} serial / IMEI numbers, one per qty (entered {2})', it.name, Math.round(q), L.length);
+    for (const s of L) {
+      const be = serBad(it, s); if (be) return be;
+      const k = it.id + '\u0001' + s; if (seen.has(k)) return JTF('e.dup', '{0} is entered twice', s); seen.add(k);
+      M = M || serMap(skip); const o = M.get(k), st = o ? o.st : '';
+      if (d === 'in' && serAvail(st)) return JTF('e.inStock', '{0} ({1}) is already in stock', s, it.name);
+      if (SER_OUT.has(d) && !serAvail(st)) { if (st === 'sold') return JTF('e.sold', '{0} is already sold ({1})', s, o.ev[o.ev.length - 1].v.no || ''); return JTF('e.notIn', '{0} ({1}) is not in stock', s, it.name); }
+      if (d === 'ret' && st !== 'sold') return JTF('e.notSold', '{0} ({1}) was not sold — it cannot come back on a sales return', s, it.name);
+    }
+  }
+  return '';
+}
+/* ---------- bill form: serial box under the line ---------- */
+function serSkipF() { const v = F && F.v; return new Set([v && v.id, v && v.jobId ? 'ji_' + v.jobId : null].filter(Boolean)); }
+function serLineHTML(l, i) {
+  const v = F && F.v, it = item(l.itemId); if (!v || l.svc || !isSer(it)) return ''; const d = serDir(v); if (!d) return '';
+  const L = l.serials || [], q = Math.round(num(l.qty)), cnt = `<span class="srCnt ${L.length === q ? 'gr' : 'rd'}">${L.length} / ${qf(q)}</span>`;
+  if (SER_OUT.has(d)) return `<div class="srBox" style="margin-top:6px"><div class="lb">${esc(serLbl(it))} · ${cnt}</div><div class="srChips" data-noi18n style="margin:3px 0">${L.map(s => `<span class="tag x srChip">${esc(s)}</span>`).join(' ')}</div><button type="button" class="btn ghost sm srPick" data-srp="${i}">🔢 ${JT('pick', 'Pick from stock')}</button></div>`;
+  return `<div class="srBox" style="margin-top:6px"><div class="lb">${esc(serLbl(it))} — ${JT('onePer', 'one per line, scan or paste')} · ${cnt}</div><textarea data-sr="${i}" rows="${Math.min(6, Math.max(2, L.length + 1))}" placeholder="${esc(JT('srPh', 'Scan or type, one per line'))}" autocapitalize="characters" spellcheck="false">${esc(L.join('\n'))}</textarea></div>`;
+}
+function serBindLine(el, l) {
+  const sr = $('textarea[data-sr]', el);
+  if (sr) {
+    const upd = () => { const c = $('.srCnt', el); if (c) { const q = Math.round(num(l.qty)); c.textContent = `${(l.serials || []).length} / ${qf(q)}`; c.className = 'srCnt ' + ((l.serials || []).length === q ? 'gr' : 'rd'); } };
+    sr.oninput = () => { l.serials = serParse(sr.value); upd(); };
+    sr.onchange = () => { l.serials = serParse(sr.value); if (l.serials.length) { l.qty = l.serials.length; const qi = $('input[data-k="qty"]', el); if (qi) qi.value = l.qty; calcVoucher(F.v); const lt = $('.lt', el), la = $('.la', el); if (lt) lt.textContent = lineFt(l); if (la) la.textContent = inr(l.amount); updTotals(); } upd(); };
+  }
+  const sp = $('[data-srp]', el); if (sp) sp.onclick = () => serPickLine(+sp.dataset.srp);
+}
+function serPickSheet(itemId, chosen, taken, skip, onDone) {
+  const it = item(itemId); chosen = chosen || [];
+  const avail = [...new Set([...serInStock(itemId, skip), ...chosen])].filter(s => !taken.has(s)).sort(), sel = new Set(chosen);
+  const draw = qq => {
+    qq = serNorm(qq); const f = avail.filter(s => !qq || s.includes(qq));
+    $('#srpL').innerHTML = f.length ? f.map(s => `<label class="ck srpI" style="padding:6px 2px"><input type="checkbox" value="${esc(s)}" ${sel.has(s) ? 'checked' : ''}> <span data-noi18n>${esc(s)}</span></label>`).join('') : `<div class="empty">${JT('noneInStock', 'No serial numbers in stock')}</div>`;
+    $$('#srpL input').forEach(c => c.onchange = () => { if (c.checked) sel.add(c.value); else sel.delete(c.value); $('#srpN').textContent = sel.size; });
+  };
+  sheet(`<span data-noi18n>${esc(it ? it.name : '')}</span> — ${esc(serLbl(it))}`, `<div class="search">${ICON.search}<input id="srpQ" placeholder="${esc(JT('srSearch', 'Search or scan'))}" autocomplete="off"></div><div class="mu" style="font-size:12.5px;margin:4px 2px 8px">${JT('selected', 'Selected')}: <b id="srpN">${sel.size}</b> · ${JT('st.in', 'In stock')}: ${avail.length}</div><div id="srpL"></div>`, `<button class="btn full" id="srpOk">✓ ${JT('done', 'Done')}</button>`);
+  draw(''); $('#srpQ').oninput = e => draw(e.target.value);
+  $('#srpQ').onkeydown = e => { if (e.key !== 'Enter') return; e.preventDefault(); const s = serNorm(e.target.value); if (avail.includes(s)) { sel.add(s); e.target.value = ''; draw(''); $('#srpN').textContent = sel.size; } else toast(JTF('e.notIn2', '{0} is not in stock', s)); };
+  $('#srpOk').onclick = () => { const out = avail.filter(s => sel.has(s)); closeOv(); onDone(out); };
+}
+function serTaken(lines, itemId, skipIdx) { const s = new Set(); lines.forEach((x, j) => { if (j !== skipIdx && x.itemId === itemId) (x.serials || []).forEach(z => s.add(z)); }); return s; }
+function serPickLine(i) {
+  const v = F && F.v, l = v && v.lines[i]; if (!l) return;
+  serPickSheet(l.itemId, l.serials || [], serTaken(v.lines, l.itemId, i), serSkipF(), out => { l.serials = out; if (out.length) l.qty = out.length; vfDraw(); });
+}
+function addLine(it) { // serial items going out: pick the serial numbers first
+  const v = F && F.v;
+  if (v && isSer(it) && SER_OUT.has(serDir(v)) && !F.rec) {
+    const ei = v.lines.findIndex(l => l.itemId === it.id), ex = ei >= 0 ? v.lines[ei] : null;
+    serPickSheet(it.id, ex ? ex.serials || [] : [], serTaken(v.lines, it.id, ei), serSkipF(), out => {
+      if (ex) { ex.serials = out; if (out.length) ex.qty = out.length; return vfDraw(); }
+      if (!out.length) return;
+      addLine0(it); const nl = v.lines[v.lines.length - 1]; if (nl && nl.itemId === it.id) { nl.serials = out; nl.qty = out.length; } vfDraw();
+    });
+    return;
+  }
+  addLine0(it);
+}
+function serScanFind(code) { const v = F && F.v; if (!v || !SER_OUT.has(serDir(v))) return null; const s = serNorm(code); if (!s) return null; const onForm = new Set(); v.lines.forEach(l => (l.serials || []).forEach(z => onForm.add(l.itemId + '\u0001' + z))); let hit = null; serMap(serSkipF()).forEach(o => { if (!hit && o.serial === s && serAvail(o.st) && !onForm.has(o.itemId + '\u0001' + s) && isSer(item(o.itemId))) hit = o; }); return hit; }
+function serScan(code) { // scanning a serial / IMEI in stock adds it to the bill
+  const o = serScanFind(code); if (!o) return '';
+  const v = F.v, it = item(o.itemId); let l = v.lines.find(x => x.itemId === it.id), res = 'qty';
+  if (l) { l.serials = [...(l.serials || []), o.serial]; l.qty = l.serials.length; }
+  else { addLine0(it); l = v.lines[v.lines.length - 1]; l.serials = [o.serial]; l.qty = 1; res = 'added'; }
+  F.scanMsg = `${it.name} · ${serLbl(it)} ${o.serial} ✓`; F.scanFocus = 1; vfDraw(); const m = $('#vf_scanMsg'); if (m) m.textContent = F.scanMsg; return res;
+}
+function invSer(l) { return (l.serials || []).length && !l.svc ? `<div class="ib isr" style="font-size:10.5px;color:#555">${esc(serLbl(item(l.itemId)))}: ${esc(l.serials.join(', '))}</div>` : ''; }
+/* ---------- item form ---------- */
+function itemSerHTML(it, svc) {
+  return `<div id="i_serBox" style="display:${svc ? 'none' : 'block'}"><label class="ck"><input type="checkbox" id="i_serial" ${it.serial ? 'checked' : ''}> <span>${JT('track', 'Track serial numbers')} <span class="mu" style="font-size:12.5px">(${JT('trackSub', 'one serial / IMEI per piece on every purchase; pick it on every sale')})</span></span></label>
+  <div id="i_serSub" style="display:${it.serial ? 'block' : 'none'};margin:6px 0 0 26px"><label class="ck"><input type="checkbox" id="i_imei" ${it.imei ? 'checked' : ''}> <span>${JT('imeiOpt', 'Label as IMEI (15 digits, check digit verified)')}</span></label>
+  <div class="f" style="margin-top:6px"><label>${JT('openSer', 'Opening stock serial numbers (one per line)')}</label><textarea id="i_openSer" rows="3" spellcheck="false">${esc((it.openSer || []).join('\n'))}</textarea></div></div>
+  <div class="f" style="margin-top:6px"><label>${JT('warr', 'Warranty (months)')}</label><input id="i_warr" inputmode="numeric" value="${num(it.warr) || ''}" placeholder="0"></div></div>`;
+}
+function itemSerBind() { const c = $('#i_serial'); if (c) c.onchange = () => { $('#i_serSub').style.display = c.checked ? 'block' : 'none'; }; }
+function itemSerRead(r) {
+  if (r.type === 'service' || !$('#i_serial')) { ['serial', 'imei', 'openSer', 'warr'].forEach(k => delete r[k]); return ''; }
+  const w = $('#i_warr').value.trim(); if (w && !(/^\d+$/.test(w) && +w <= 120)) return JT('e.warr', 'Warranty must be 0–120 months'); if (+w > 0) r.warr = +w; else delete r.warr;
+  if (!$('#i_serial').checked) { ['serial', 'imei', 'openSer'].forEach(k => delete r[k]); return ''; }
+  if (r.batch) return JT('e.both', 'Use either batch tracking or serial numbers, not both');
+  r.serial = true; if ($('#i_imei').checked) r.imei = true; else delete r.imei;
+  const L = serParse($('#i_openSer').value), seen = new Set();
+  for (const s of L) { const be = serBad(r, s); if (be) return be; if (seen.has(s)) return JTF('e.dup', '{0} is entered twice', s); seen.add(s); }
+  if (L.length && L.length !== Math.round(num(r.openStock))) return JTF('e.open', 'Opening stock is {0} but {1} serial numbers are entered', qf(r.openStock), L.length);
+  if (L.length) { const old = item(r.id), was = new Set(((old && old.openSer) || []).map(serNorm)), M = serMap(); for (const s of L) { const o = M.get(r.id + '\u0001' + s); if (!was.has(s) && o && serAvail(o.st)) return JTF('e.inStock', '{0} ({1}) is already in stock', s, r.name); } r.openSer = L; } else delete r.openSer;
+  return '';
+}
+function serItemCard(it) {
+  const L = serInStock(it.id);
+  return `<div class="sect">${esc(serLbl(it))}</div><div class="card" id="itemSer" style="font-size:13px"><div class="kv"><span>${JT('st.in', 'In stock')}</span><b id="itemSerN">${L.length}</b></div>${num(it.warr) ? `<div class="kv"><span>${JT('warr', 'Warranty (months)')}</span><b>${num(it.warr)}</b></div>` : ''}<div data-noi18n style="margin:6px 0">${L.slice(0, 40).map(s => `<span class="tag x">${esc(s)}</span>`).join(' ')}${L.length > 40 ? ' …' : ''}</div><div class="btns" style="margin-top:6px"><button class="btn ghost sm" onclick="go('serials?t=stock&item=${it.id}')">🔢 ${JT('lookup', 'Serial / IMEI lookup')}</button></div></div>`;
+}
+/* ---------- Serial / IMEI lookup (#/serials) ---------- */
+function serRecHTML(r) {
+  const seeP = ROLE() !== 'billing', lk = (e, nm) => e && e.v ? `<a href="#/v/${esc(e.v.id)}" class="srV" data-noi18n>${esc(e.v.no || '')}</a> · ${fd(e.date)}${nm ? ` · <span data-noi18n>${esc(nm)}</span>` : ''}` : '—';
+  const pn = e => { const p = e && e.v && party(e.v.partyId); return p ? p.name : e && e.v ? (e.v.walkName || '') : ''; };
+  const t0 = today(), wTxt = r.we ? `${fd(r.we)} <span class="tag ${r.we >= t0 ? 'g' : 'r'}">${r.we >= t0 ? JT('w.inS', 'In warranty') : JT('w.outS', 'Expired')}</span>` : '—';
+  return `<div class="card srRec" data-ser="${esc(r.serial)}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b data-noi18n class="srNo">${esc(r.serial)}</b><span class="tag ${SER_TAG[r.st] || 'x'} srSt">${serStTxt(r.st)}</span></div>
+  <div class="kv"><span>${JT('item', 'Item')}</span><b data-noi18n>${esc(r.it ? r.it.name : '?')}</b></div>
+  <div class="kv srPu"><span>${JT('purBill', 'Purchase bill & supplier')}</span><span>${!seeP ? '—' : r.pu ? lk(r.pu, pn(r.pu)) : r.op ? JT('opening', 'Opening stock') : '—'}</span></div>
+  <div class="kv srSa"><span>${JT('saleBill', 'Sale bill & customer')}</span><span>${r.sa ? lk(r.sa, pn(r.sa)) : '—'}</span></div>
+  <div class="kv"><span>${JT('saleDate', 'Sale date')}</span><span class="srSd">${r.sa ? fd(r.sa.date) : '—'}</span></div>
+  <div class="kv"><span>${JT('warrEnd', 'Warranty end date')}</span><span class="srWe">${wTxt}</span></div>
+  ${r.rt ? `<div class="kv srRt"><span>${JT('retVia', 'Returned via credit note')}</span><span>${lk(r.rt, pn(r.rt))}</span></div>` : ''}${r.pr && seeP ? `<div class="kv"><span>${JT('st.pret', 'Returned to supplier')}</span><span>${lk(r.pr, pn(r.pr))}</span></div>` : ''}${r.jb ? `<div class="kv"><span>${JT('st.used', 'Used in job card')}</span><span><a href="#/jobs/${esc(r.jb.v.jobId)}" data-noi18n>${esc(r.jb.v.no || '')}</a></span></div>` : ''}</div>`;
+}
+function serCsv(rows, name) { download(name, toCSV(rows), 'text/csv'); }
+function vSerials(q = {}) {
+  hdr(JT('lookup', 'Serial / IMEI lookup'), { back: true });
+  const tab = ['stock', 'warr'].includes(q.t) ? q.t : 'find';
+  const tabs = `<div class="seg" id="srTabs" style="margin-bottom:12px">${[['find', JT('tabFind', 'Look up')], ['stock', JT('st.in', 'In stock')], ['warr', JT('tabWarr', 'Warranty expiring (30 days)')]].map(([k, l]) => `<button type="button" data-v="${k}" class="${k === tab ? 'on' : ''}" onclick="go('serials?t=${k}')">${l}</button>`).join('')}</div>`;
+  let body = '';
+  if (tab === 'find') {
+    const R = q.q ? serFind(q.q) : [];
+    body = `<div class="card"><div style="display:flex;gap:8px"><input id="srQ" value="${esc(q.q || '')}" placeholder="${esc(JT('srSearch', 'Search or scan'))}" autocomplete="off" autocapitalize="characters" style="flex:1"><button class="btn" id="srGo">${JT('find', 'Find')}</button></div></div>
+    <div id="srRes">${q.q ? (R.length ? R.map(serRecHTML).join('') : emptyBox('🔎', JTF('notFound', 'No serial / IMEI matching "{0}"', serNorm(q.q)), '')) : `<p class="mu" style="margin:4px">${JT('findHelp', 'Type or scan a serial / IMEI number to see where it came from, who bought it and its warranty.')}</p>`}</div>`;
+  } else if (tab === 'stock') {
+    const rows = []; serMap().forEach(o => { if (serAvail(o.st) && (!q.item || o.itemId === q.item)) rows.push(serRec(o)); }); rows.sort((a, b) => (a.it ? a.it.name : '').localeCompare(b.it ? b.it.name : '') || a.serial.localeCompare(b.serial));
+    body = `<div class="list" id="srStock">${rows.length ? rows.map(r => `<div class="row srS" onclick="go('serials?q=${encodeURIComponent(r.serial)}')"><div class="m"><div class="t" data-noi18n>${esc(r.serial)}</div><div class="s"><span data-noi18n>${esc(r.it ? r.it.name : '')}</span> · ${r.st === 'ret' ? JT('st.retS', 'Returned') : r.pu ? fd(r.pu.date) : JT('opening', 'Opening stock')}</div></div></div>`).join('') : emptyBox('📦', JT('noneInStock', 'No serial numbers in stock'), '')}</div>
+    ${rows.length ? `<div class="btns"><button class="btn ghost sm" id="srCsv">⬇ CSV</button></div>` : ''}`;
+    setTimeout(() => { const b = $('#srCsv'); if (b) b.onclick = () => serCsv([['Item', 'Serial / IMEI', 'Status', 'Purchase bill', 'Purchase date'], ...rows.map(r => [r.it ? r.it.name : '', r.serial, r.st === 'ret' ? 'Returned (credit note)' : 'In stock', r.pu ? r.pu.v.no : 'Opening stock', r.pu ? r.pu.date : ''])], 'Serials_in_stock.csv'); }, 0);
+  } else {
+    const L = warrExpiring();
+    body = `<p class="mu" style="margin:0 4px 10px;font-size:13px">${JTF('warrHelp', 'Sold items whose warranty ends between {0} and {1}.', fd(today()), fd(addDays(today(), 30)))}</p><div class="list" id="srWarr">${L.length ? L.map(r => { const p = party(r.sa.v.partyId); return `<div class="row srW" onclick="go('serials?q=${encodeURIComponent(r.serial)}')"><div class="m"><div class="t" data-noi18n>${esc(r.serial)}</div><div class="s"><span data-noi18n>${esc(r.it ? r.it.name : '')} · ${esc(p ? p.name : r.sa.v.walkName || '')} · ${esc(r.sa.v.no || '')}</span></div></div><div style="text-align:right"><div class="a srWe">${fd(r.we)}</div><span class="tag w">${JTF('daysLeft', '{0} days left', dayDiff(today(), r.we))}</span></div></div>`; }).join('') : emptyBox('🛡', JT('noWarr', 'No warranty ending in the next 30 days'), '')}</div>
+    ${L.length ? `<div class="btns"><button class="btn ghost sm" id="srCsv">⬇ CSV</button></div>` : ''}`;
+    setTimeout(() => { const b = $('#srCsv'); if (b) b.onclick = () => serCsv([['Serial / IMEI', 'Item', 'Customer', 'Phone', 'Sale bill', 'Sale date', 'Warranty end'], ...L.map(r => { const p = party(r.sa.v.partyId); return [r.serial, r.it ? r.it.name : '', p ? p.name : r.sa.v.walkName || '', p ? p.phone || '' : '', r.sa.v.no, r.sa.date, r.we]; })], 'Warranty_expiring.csv'); }, 0);
+  }
+  $('#main').innerHTML = tabs + body;
+  const go1 = () => { const x = $('#srQ').value.trim(); replaceTo('serials?q=' + encodeURIComponent(x)); vSerials({ q: x }); };
+  if ($('#srGo')) { $('#srGo').onclick = go1; $('#srQ').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go1(); } }; }
+}
+/* ================= Job cards (#/jobs) ================= */
+const JOB_ST = [['recv', 'Received'], ['diag', 'Diagnosing'], ['wait', 'Waiting parts'], ['ready', 'Ready'], ['deliv', 'Delivered'], ['cancel', 'Cancelled']];
+const JOB_TAG = { recv: 'x', diag: 'w', wait: 'w', ready: 'g', deliv: 'g', cancel: 'r' };
+const JOB_ORD = ['recv', 'diag', 'wait', 'ready', 'deliv'];
+const jobList = () => (S.settings && Array.isArray(S.settings.jobs)) ? S.settings.jobs : [];
+const jobById = id => jobList().find(j => j.id === id);
+const jobStEn = st => (JOB_ST.find(x => x[0] === st) || [, st])[1];
+const jobStTxt = st => JT('st.' + st, jobStEn(st));
+const canJobEdit = () => (ROLE() === 'owner' || ROLE() === 'manager') && can('write');
+const canJobNew = () => canJobEdit() || (ROLE() === 'billing' && can('write'));
+function jobNextSt(st) { if (st === 'deliv' || st === 'cancel') return []; const i = JOB_ORD.indexOf(st); return [...JOB_ORD.slice(i + 1), 'cancel']; }
+function jobNextNo() { let n = num((S.settings.counters || {}).job) + 1; const used = new Set(jobList().map(j => j.no)); while (used.has('JC-' + n)) n++; return 'JC-' + n; }
+function jobParty(j) { return party(j.partyId); }
+function jobCust(j) { const p = jobParty(j); return p ? p.name : (j.cust || ''); }
+function jobPhone(j) { const p = jobParty(j); return j.phone || (p && p.phone) || ''; }
+function jobTot(j) { const pt = r2((j.parts || []).reduce((s, p) => s + num(p.qty) * num(p.rate), 0)), sv = r2((j.svc || []).reduce((s, x) => s + num(x.amt), 0)); return { parts: pt, svc: sv, total: r2(pt + sv) }; }
+function jobAdvV(j) { return vch('ja_' + j.id); }
+function jobInv(j) { return j.invId ? vch(j.invId) : null; }
+function jobOpen(j) { return j.st !== 'deliv' && j.st !== 'cancel'; }
+function jobIssueV(j) { const id = 'ji_' + j.id, v = vch(id); return v || { id, type: 'prod', jobId: j.id, lines: [] }; }
+function jobIssueBuild(j, old) { const p = (j.parts || []).filter(x => num(x.qty) > 0); return { ...(old || { id: 'ji_' + j.id }), type: 'prod', no: j.no, date: j.date, jobId: j.id, outItem: p.length ? p[0].itemId : '', outQty: 0, lines: p.map(x => ({ itemId: x.itemId, name: x.name, unit: x.unit, qty: r2(num(x.qty)), ...(x.serials && x.serials.length ? { serials: x.serials.slice() } : {}) })), notes: `Parts used — job card ${j.no}` }; }
+async function jobAud(act, j, ch) { await audLog(act, 'settings', null, ch, 'Job card', `${j.no} · ${jobCust(j)}`); }
+function jobCheck(d, old) {
+  if (!d.partyId && !String(d.cust || '').trim()) return JT('e.cust', 'Enter the customer name');
+  const ph = String(d.phone || '').replace(/[^\d]/g, ''); if (!d.partyId && !old && !ph) return JT('e.phone', 'Enter the customer phone');
+  if (ph && !(ph.length >= 10 && ph.length <= 12)) return JT('e.phoneBad', 'Phone must be 10 digits');
+  if (!String(d.device || '').trim()) return JT('e.device', 'Enter the device / item');
+  if (!String(d.problem || '').trim()) return JT('e.problem', 'Enter the problem');
+  if (!/^\d{4}-\d\d-\d\d$/.test(d.date || '')) return JT('e.date', 'Select the date');
+  if (num(d.est) < 0 || num(d.adv) < 0) return JT('e.amt', 'Amounts cannot be negative');
+  if (d.serial) { const s = serNorm(d.serial); if (s.length > 40 || !/^[A-Z0-9._\/-]+$/.test(s)) return JTF('e.chars', '{0}: only letters, digits and - . / _ (max 40)', s); }
+  for (const p of d.parts || []) { if (!item(p.itemId) || item(p.itemId).type === 'service') return JT('e.part', 'Pick an item for every part'); if (!(num(p.qty) > 0)) return JTF('e.partQty', 'Enter the qty for {0}', p.name); }
+  for (const x of d.svc || []) { if (!String(x.desc || '').trim()) return JT('e.svcDesc', 'Enter the service description'); if (!(num(x.amt) > 0)) return JTF('e.svcAmt', 'Enter the amount for {0}', x.desc); }
+  return '';
+}
+/* create / edit a job card. d = { id?, date, partyId | cust + phone, device, itemId, serial, problem, acc, est, adv, advMode, tech, parts, svc, notes } */
+async function jobSave(d) {
+  const old = d.id ? jobById(d.id) : null;
+  if (old ? !canJobEdit() : !canJobNew()) { denyToast(); return JT('e.role', 'Not allowed for your role'); }
+  if (old && old.invId && jobInv(old)) return JT('e.invoiced', 'This job card is already invoiced — it cannot be changed');
+  const er = jobCheck(d, old); if (er) return er;
+  const full = canJobEdit(), phone = String(d.phone || '').replace(/[^\d]/g, '');
+  const j = old ? clone(old) : { id: 'jb' + uid(), no: jobNextNo(), st: 'recv', createdAt: Date.now(), hist: [] };
+  const parts = full ? (d.parts || []).map(p => { const it = item(p.itemId); return { itemId: it.id, name: it.name, unit: it.unit, qty: r2(num(p.qty)), rate: r2(num(p.rate)), ...(isSer(it) && (p.serials || []).length ? { serials: p.serials.map(serNorm) } : {}) }; }) : (old ? old.parts || [] : []);
+  const svc = full ? (d.svc || []).map(x => ({ desc: String(x.desc).trim().slice(0, 80), amt: r2(num(x.amt)), gst: GSTR.includes(num(x.gst)) ? num(x.gst) : 18 })) : (old ? old.svc || [] : []);
+  Object.assign(j, { date: d.date, phone, device: String(d.device).trim().slice(0, 80), itemId: d.itemId && item(d.itemId) ? d.itemId : '', serial: serNorm(d.serial), problem: String(d.problem).trim().slice(0, 500), acc: String(d.acc || '').trim().slice(0, 200), est: r2(num(d.est)), tech: String(d.tech || '').trim().slice(0, 40), notes: String(d.notes || '').trim().slice(0, 300), parts, svc });
+  // parts issue entry check before anything is written
+  const iss = jobIssueBuild(j, vch('ji_' + j.id)), needIss = iss.lines.length && jobOpen(j) && !j.invId;
+  if (needIss) { const se = serErr(iss); if (se) return se;
+    const nd = new Map(); iss.lines.forEach(l => nd.set(l.itemId, (nd.get(l.itemId) || 0) + num(l.qty))); if (!(await stockWarn(nd, vch(iss.id) || null))) return 'cancel'; }
+  // customer: existing party or a new customer party
+  let pid = d.partyId && party(d.partyId) ? d.partyId : '';
+  if (!pid) { const nm = String(d.cust).trim(), ex = S.parties.find(p => p.name.toLowerCase() === nm.toLowerCase() && p.kind !== 'supp');
+    if (ex) pid = ex.id; else { const p = { id: uid(), name: nm.slice(0, 80), kind: 'cust', phone, gstin: '', state: co().state || '', address: '', city: '', pin: '', openBal: 0 }; JOB_PARTY = p.id; try { await saveRec('parties', p); } finally { JOB_PARTY = ''; } pid = p.id; } }
+  j.partyId = pid; delete j.cust;
+  if (!old) j.hist = [{ st: 'recv', at: d.date, by: audWho() }];
+  // advance receipt
+  const adv = r2(num(d.adv)), av = vch('ja_' + j.id);
+  if (!old || full) {
+    if (adv > 0) { const v = { ...(av || { id: 'ja_' + j.id, no: nextNo('payin', d.date) }), type: 'payin', date: av ? av.date : d.date, partyId: pid, amount: adv, mode: d.advMode === 'Bank' ? 'Bank' : 'Cash', ref: j.no, note: `Advance for job card ${j.no}`, jobId: j.id };
+      await saveRec('vouchers', v); if (!av) await bumpNo('payin', v.no); }
+    else if (av && full) await delRec('vouchers', av.id);
+  }
+  j.adv = vch('ja_' + j.id) ? r2(num(vch('ja_' + j.id).amount)) : 0;
+  // parts issue entry (stock out while the job is open)
+  if (needIss) await saveRec('vouchers', iss); else if (vch(iss.id) && !j.invId) await delRec('vouchers', iss.id);
+  S.settings.jobs = old ? jobList().map(x => x.id === j.id ? j : x) : [...jobList(), j];
+  if (!old) { S.settings.counters = S.settings.counters || {}; const n = parseInt(j.no.slice(3)); if (n > num(S.settings.counters.job)) S.settings.counters.job = n; }
+  await saveSettings(); dirty();
+  await jobAud(old ? 'Edit' : 'Create', j, `${j.device}${j.serial ? ' · ' + j.serial : ''} · ${j.problem}${j.adv ? ' · advance ' + inr(j.adv) : ''}${parts.length ? ' · parts ' + parts.map(p => `${p.name} ${p.qty}`).join(', ') : ''}${svc.length ? ' · service ' + svc.map(x => `${x.desc} ${x.amt}`).join(', ') : ''}`);
+  return j;
+}
+async function jobSetSt(id, st) {
+  const j = jobById(id); if (!j) return JT('e.nf', 'Job card not found');
+  if (!canJobNew()) { denyToast(); return JT('e.role', 'Not allowed for your role'); }
+  if (!jobNextSt(j.st).includes(st)) return JT('e.flow', 'This status change is not allowed');
+  if (st === 'cancel' && vch('ji_' + j.id) && !j.invId) { if (!can('delete') && clOn()) return JT('e.cancelParts', 'Parts are issued on this job — ask the Owner / Manager to cancel it'); await delRec('vouchers', 'ji_' + j.id); }
+  const prev = j.st; j.st = st; j.hist = [...(j.hist || []), { st, at: today(), by: audWho() }];
+  await saveSettings(); dirty();
+  await jobAud('Job status', j, `${jobStEn(prev)} → ${jobStEn(st)}`);
+  return j;
+}
+async function jobDel(id, sure) {
+  const j = jobById(id); if (!j) return;
+  if (!canJobEdit()) return denyToast();
+  if (j.invId && jobInv(j)) return toast(JT('e.delInv', 'This job card is invoiced — delete the invoice first'));
+  if (!sure && !(await ask(JT('delQ', 'Delete this job card? Its advance receipt and parts entry are deleted too.'), { ok: JT('delete', 'Delete'), danger: true }))) return;
+  if (vch('ji_' + j.id)) await delRec('vouchers', 'ji_' + j.id);
+  if (vch('ja_' + j.id)) await delRec('vouchers', 'ja_' + j.id);
+  S.settings.jobs = jobList().filter(x => x.id !== id); await saveSettings(); dirty();
+  await jobAud('Delete', j, `${j.device} · ${j.problem}`);
+  toast(JT('deleted', 'Job card deleted')); go('jobs');
+}
+async function jobSvcItem() {
+  let it = S.items.find(i => i.jobSvc && i.type === 'service') || S.items.find(i => i.type === 'service' && i.name.toLowerCase() === 'service charges');
+  if (!it) { it = { id: uid(), name: 'Service charges', type: 'service', hsn: '998729', unit: 'nos', gst: 18, cess: 0, saleRate: 0, purchaseRate: 0, openStock: 0, lowStock: 0, category: '', jobSvc: true }; await saveRec('items', it); }
+  return it;
+}
+async function jobToInvoice(id) {
+  const j = jobById(id); if (!j) return;
+  if (!canJobEdit()) return denyToast();
+  if (j.invId && jobInv(j)) return go('v/' + j.invId);
+  if (j.st === 'cancel') return toast(JT('e.cancelled', 'This job card is cancelled'));
+  if (!(j.parts || []).length && !(j.svc || []).length) return toast(JT('e.nothing', 'Add parts or service charges first'));
+  if ((j.svc || []).length) await jobSvcItem();
+  F = null; go('new/sale?job=' + encodeURIComponent(id));
+}
+function jobInvV(j, b) { // sales invoice prefilled from a job card (parts + service charges); advance shown as adjusted
+  const sv = S.items.find(i => i.jobSvc && i.type === 'service') || S.items.find(i => i.type === 'service' && i.name.toLowerCase() === 'service charges'), av = jobAdvV(j);
+  const lines = (j.parts || []).map(p => { const it = item(p.itemId) || {}; return { itemId: p.itemId, name: p.name, hsn: it.hsn || '', unit: p.unit || it.unit, qty: num(p.qty), rate: num(p.rate), disc: 0, gst: num(it.gst), cess: num(it.cess), svc: false, ...((p.serials || []).length ? { serials: p.serials.slice() } : {}), ...(gdMulti() ? { godown: 'main' } : {}) }; })
+    .concat(sv ? (j.svc || []).map(x => ({ itemId: sv.id, name: x.desc, hsn: sv.hsn || '', unit: sv.unit, qty: 1, rate: num(x.amt), disc: 0, gst: num(x.gst), cess: 0, svc: true })) : []);
+  const it = item(j.itemId);
+  return { ...b, partyId: j.partyId, lines, jobId: j.id, notes: `Job card ${j.no} · ${j.device}${j.serial ? ` · ${it && it.imei ? 'IMEI' : 'Serial'} ${j.serial}` : ''}${av ? ` · Advance ${inr(av.amount)} received (${av.no}) adjusted` : ''}`, no: nextNo('sale', b.date) };
+}
+async function jobInvoiced(v) { // called after the converted invoice is saved
+  const j = jobById(v.jobId); if (!j) return;
+  const first = j.invId !== v.id; j.invId = v.id; j.invNo = v.no;
+  if (vch('ji_' + j.id)) { try { await delRec('vouchers', 'ji_' + j.id); } catch (e) { console.warn(e); } }
+  await saveSettings(); dirty();
+  if (first) await jobAud('Convert to invoice', j, `Invoice ${v.no} ${inr(v.total)}${jobAdvV(j) ? ' · advance ' + inr(jobAdvV(j).amount) + ' adjusted' : ''}`);
+}
+function jobDue(j) { const v = jobInv(j), av = jobAdvV(j); if (v) return r2(num(v.total) - num(v.paid) - num(v.tds) - (av ? num(av.amount) : 0)); return r2(Math.max(jobTot(j).total || num(j.est), 0) - (av ? num(av.amount) : 0)); }
+function jobWaText(j) {
+  const c = co(), it = item(j.itemId), due = jobDue(j), av = jobAdvV(j);
+  const L = [`*${c.name || ''}*`, `${JT('jobCard', 'Job card')} ${j.no} · ${fd(j.date)}`, `${JT('device', 'Device / item')}: ${j.device}`];
+  if (j.serial) L.push(`${it && it.imei ? 'IMEI' : JT('serial', 'Serial no.')}: ${j.serial}`);
+  L.push(`${JT('status', 'Status')}: *${jobStTxt(j.st)}*`);
+  if (j.st === 'ready') L.push(JT('wa.ready', 'Your device is ready. Please collect it with this job card number.'));
+  if (j.st === 'wait') L.push(JT('wa.wait', 'We are waiting for parts. We will inform you when it is ready.'));
+  if (j.st === 'deliv') L.push(JT('wa.deliv', 'Delivered. Thank you for your business!'));
+  if (j.st === 'cancel') L.push(JT('wa.cancel', 'This job has been cancelled.'));
+  if (jobInv(j)) L.push(`${JT('invoice', 'Invoice')}: ${jobInv(j).no} · ${inr(jobInv(j).total)}`); else if (num(j.est)) L.push(`${JT('est', 'Estimate')}: ${inr(j.est)}`);
+  if (av) L.push(`${JT('adv', 'Advance')}: ${inr(av.amount)}`);
+  if (j.st === 'ready' && due > 0) L.push(`${JT('due', 'Amount due')}: ${inr(due)}`);
+  if (c.phone) L.push(`${JT('call', 'Call')}: ${c.phone}`);
+  return L.join('\n');
+}
+async function jobWa(id) { const j = jobById(id); if (!j) return; const ph = jobPhone(j); if (!ph) return toast(JT('e.noPhone', 'No phone number for this customer')); openWA(ph, jobWaText(j)); await jobAud('WhatsApp', j, `Status message (${jobStEn(j.st)}) to ${ph}`); }
+function jobSlipHTML(j, size) {
+  const c = co(), p = jobParty(j), it = item(j.itemId), av = jobAdvV(j), T = jobTot(j), w = j.serial ? serWarr(j.serial, j.date) : null, inv = jobInv(j);
+  const sl = it && it.imei ? 'IMEI' : 'Serial no.', wt = w ? (!w.ours ? 'Not sold by us' : w.we ? (w.inW ? 'In warranty till ' + fd(w.we) : 'Warranty expired on ' + fd(w.we)) : 'Sold by us — no warranty') : '';
+  const rows = [['Job card', j.no], ['Date', fd(j.date)], ['Customer', p ? p.name : ''], ['Phone', jobPhone(j)], ['Device / item', j.device], ...(j.serial ? [[sl, j.serial]] : []), ...(wt ? [['Warranty', wt]] : []), ['Problem', j.problem], ...(j.acc ? [['Accessories received', j.acc]] : []), ...(num(j.est) ? [['Estimate', '₹' + nfa(j.est)]] : []), ...(av ? [['Advance', `₹${nfa(av.amount)} (${av.no})`]] : []), ...(j.tech ? [['Technician', j.tech]] : []), ['Status', jobStEn(j.st)]];
+  const pl = [...(j.parts || []).map(x => [x.name + ((x.serials || []).length ? ` (${x.serials.join(', ')})` : ''), `${qf(x.qty)} × ${nfa(x.rate)}`, r2(num(x.qty) * num(x.rate))]), ...(j.svc || []).map(x => [x.desc, '', num(x.amt)])];
+  if (size === '80' || size === '58') {
+    const wmm = size === '58' ? 48 : 72, row = (a, b) => `<div class="rr"><span>${esc(a)}</span><span>${esc(b)}</span></div>`;
+    const hmm = Math.round(90 + rows.length * 6 + pl.length * 8 + (inv ? 8 : 0));
+    return `<style>@media print{@page{size:${size}mm ${hmm}mm;margin:0}}</style><div class="rcpt w${size} jobSlip" data-size="${size}" style="width:${wmm}mm"><div class="rc">${esc(c.name)}</div>${c.phone ? `<div class="rs">Ph: ${esc(c.phone)}</div>` : ''}<div class="rd"></div><div class="rt">JOB CARD / SERVICE SLIP</div>${rows.map(r => row(r[0], r[1])).join('')}${pl.length ? `<div class="rd"></div>${pl.map(x => row(x[0] + (x[1] ? ' ' + x[1] : ''), nfa(x[2]))).join('')}${row('Total (before GST)', nfa(T.total))}` : ''}${inv ? row('Invoice', `${inv.no} ₹${nfa(inv.total)}`) : ''}<div class="rd"></div><div class="rf">Please bring this slip when you collect the device.</div></div>`;
+  }
+  return `<style>@media print{@page{size:A4;margin:12mm}}</style><div class="jobSlip a4" data-size="a4" style="font:13px/1.45 sans-serif;color:#000;max-width:180mm"><div style="display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:6px"><div><b style="font-size:18px">${esc(c.name)}</b><div>${esc([String(c.address || '').split('\n')[0], c.city].filter(Boolean).join(', '))}</div>${c.phone ? `<div>Ph: ${esc(c.phone)}</div>` : ''}${isGstCo() && c.gstin ? `<div>GSTIN: ${esc(c.gstin)}</div>` : ''}</div><div style="text-align:right"><b style="font-size:16px">JOB CARD / SERVICE SLIP</b><div>${esc(j.no)} · ${fd(j.date)}</div></div></div>
+  <table style="width:100%;border-collapse:collapse;margin-top:8px">${rows.map(r => `<tr><td style="padding:4px 6px;border:1px solid #999;width:35%"><b>${esc(r[0])}</b></td><td style="padding:4px 6px;border:1px solid #999">${esc(r[1])}</td></tr>`).join('')}</table>
+  ${pl.length ? `<table style="width:100%;border-collapse:collapse;margin-top:10px"><tr><th style="text-align:left;border:1px solid #999;padding:4px">Parts / service</th><th style="border:1px solid #999;padding:4px">Qty × Rate</th><th style="text-align:right;border:1px solid #999;padding:4px">Amount</th></tr>${pl.map(x => `<tr><td style="border:1px solid #999;padding:4px">${esc(x[0])}</td><td style="border:1px solid #999;padding:4px;text-align:center">${esc(x[1])}</td><td style="border:1px solid #999;padding:4px;text-align:right">${nfa(x[2])}</td></tr>`).join('')}<tr><td colspan="2" style="border:1px solid #999;padding:4px"><b>Total (before GST)</b></td><td style="border:1px solid #999;padding:4px;text-align:right"><b>${nfa(T.total)}</b></td></tr></table>` : ''}
+  ${inv ? `<p>Invoice ${esc(inv.no)} · ₹${nfa(inv.total)}</p>` : ''}
+  <p style="margin-top:14px;font-size:11.5px">Terms: Please bring this slip when you collect the device. We are not responsible for data loss. Devices not collected within 60 days of the Ready message may be disposed of.</p>
+  <div style="display:flex;justify-content:space-between;margin-top:40px"><span>Customer signature</span><span>For ${esc(c.name)}</span></div></div>`;
+}
+function jobPrint(id, size) { const j = jobById(id); if (!j) return; $('#print').innerHTML = jobSlipHTML(j, size); const old = document.title; document.title = `${j.no}_job_card`; setTimeout(() => { window.print(); document.title = old; }, 60); }
+/* ---------- screens ---------- */
+function jobRow(j) { const p = jobParty(j); return `<div class="row jbR" data-id="${esc(j.id)}" onclick="go('jobs/${esc(j.id)}')" style="cursor:pointer"><div class="av">🛠</div><div class="m"><div class="t"><span data-noi18n>${esc(j.no)} · ${esc(p ? p.name : '')}</span></div><div class="s"><span data-noi18n>${esc(j.device)}${j.serial ? ' · ' + esc(j.serial) : ''}</span> · ${fd(j.date)}</div></div><div style="text-align:right">${num(j.est) ? `<div class="a">${inr(j.est)}</div>` : ''}<span class="tag ${JOB_TAG[j.st] || 'x'} jbSt">${jobStTxt(j.st)}</span></div></div>`; }
+function vJobs(b, c, q = {}) {
+  if (b === 'new') return vJobForm(null);
+  if (b) return vJob(b);
+  hdr(JT('jobs', 'Job cards'), { back: true });
+  const f = ['all', ...JOB_ST.map(x => x[0])].includes(q.f) ? q.f : 'open';
+  const L = jobList().filter(j => f === 'all' ? true : f === 'open' ? jobOpen(j) : j.st === f).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+  const cnt = st => jobList().filter(j => j.st === st).length;
+  $('#main').innerHTML = `${canJobNew() ? `<div class="btns"><button class="btn" id="jbNew" onclick="go('jobs/new')">+ ${JT('new', 'New job card')}</button><button class="btn ghost" onclick="go('serials')">🔢 ${JT('lookup', 'Serial / IMEI lookup')}</button></div>` : ''}
+  <div class="chips" id="jbF" style="margin:8px 0 10px">${[['open', JT('f.open', 'Open')], ...JOB_ST.map(([k]) => [k, jobStTxt(k)]), ['all', JT('f.all', 'All')]].map(([k, l]) => `<button type="button" class="chip ${k === f ? 'on' : ''}" data-f="${k}" onclick="go('jobs?f=${k}')">${l}${k !== 'open' && k !== 'all' && cnt(k) ? ` (${cnt(k)})` : ''}</button>`).join('')}</div>
+  <div class="list" id="jbList">${L.length ? L.map(jobRow).join('') : emptyBox('🛠', JT('none', 'No job cards here'), `<p class="mu">${JT('noneSub', 'Make a job card when a customer gives a device for repair or service.')}</p>`)}</div>`;
+}
+function vJob(id) {
+  const j = jobById(id); if (!j) return go('jobs');
+  hdr(`${JT('jobCard', 'Job card')} ${j.no}`, { back: true });
+  const p = jobParty(j), it = item(j.itemId), av = jobAdvV(j), inv = jobInv(j), T = jobTot(j), w = j.serial ? serWarr(j.serial, j.date) : null, ed = canJobEdit(), stOk = canJobNew();
+  const nx = stOk ? jobNextSt(j.st) : [];
+  const kv = (l, v, id2) => `<div class="kv"${id2 ? ` id="${id2}"` : ''}><span>${l}</span><span>${v}</span></div>`;
+  $('#main').innerHTML = `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b data-noi18n>${esc(j.no)}</b><span class="tag ${JOB_TAG[j.st] || 'x'}" id="jbStat">${jobStTxt(j.st)}</span></div>
+    <div class="jbSteps mu" style="font-size:12px;margin:6px 0 4px">${JOB_ORD.map(s => `<span class="${s === j.st ? 'on' : ''}" style="${s === j.st ? 'font-weight:700;color:var(--tx)' : ''}">${jobStTxt(s)}</span>`).join(' → ')}</div>
+    ${kv(JT('date', 'Date'), fd(j.date))}${kv(JT('cust', 'Customer'), p ? `<a href="#/p/${esc(p.id)}" data-noi18n>${esc(p.name)}</a>` : '—')}${kv(JT('phone', 'Phone'), `<span data-noi18n>${esc(jobPhone(j) || '—')}</span>`)}
+    ${kv(JT('device', 'Device / item'), `<span data-noi18n>${esc(j.device)}</span>`)}${j.serial ? kv(esc(it && it.imei ? 'IMEI' : JT('serial', 'Serial no.')), `<a href="#/serials?q=${encodeURIComponent(j.serial)}" data-noi18n>${esc(j.serial)}</a>`) : ''}
+    ${w ? `<div class="${w.inW ? 'okbox' : 'warnbox'}" id="jbWarr" style="margin:6px 0;font-size:13px">🛡 ${esc(serWarrTxt(w))}</div>` : ''}
+    ${kv(JT('problem', 'Problem'), `<span data-noi18n>${esc(j.problem)}</span>`)}${j.acc ? kv(JT('acc', 'Accessories received'), `<span data-noi18n>${esc(j.acc)}</span>`) : ''}
+    ${kv(JT('est', 'Estimate'), num(j.est) ? inr(j.est) : '—')}${kv(JT('adv', 'Advance'), av ? `${inr(av.amount)} · <a href="#/v/${esc(av.id)}" data-noi18n>${esc(av.no)}</a> (${esc(av.mode)})` : '—', 'jbAdv')}${j.tech ? kv(JT('tech', 'Technician'), `<span data-noi18n>${esc(j.tech)}</span>`) : ''}
+    ${j.notes ? kv(JT('notes', 'Notes'), `<span data-noi18n>${esc(j.notes)}</span>`) : ''}</div>
+  <div class="sect">${JT('partsSvc', 'Parts used & service charges')}</div><div class="card" id="jbParts">${(j.parts || []).length || (j.svc || []).length ? `${(j.parts || []).map(x => `<div class="kv"><span><span data-noi18n>${esc(x.name)}</span> × ${qf(x.qty)}${(x.serials || []).length ? `<div class="mu" style="font-size:11.5px" data-noi18n>${esc(x.serials.join(', '))}</div>` : ''}</span><b>${inr(r2(num(x.qty) * num(x.rate)))}</b></div>`).join('')}${(j.svc || []).map(x => `<div class="kv"><span data-noi18n>${esc(x.desc)}</span><b>${inr(x.amt)}</b></div>`).join('')}<div class="kv"><span>${JT('totBefore', 'Total (before GST)')}</span><b id="jbTot">${inr(T.total)}</b></div>${!inv && vch('ji_' + j.id) ? `<div class="mu" style="font-size:12px">${JT('partsOut', 'Parts are taken out of stock while the job is open; the invoice takes them over.')}</div>` : ''}` : `<span class="mu">${JT('noParts', 'No parts or service charges yet')}</span>`}</div>
+  ${inv ? `<div class="card" id="jbInv"><div class="kv"><span>${JT('invoice', 'Invoice')}</span><a href="#/v/${esc(inv.id)}" data-noi18n>${esc(inv.no)}</a></div><div class="kv"><span>${JT('invTot', 'Invoice total')}</span><b>${inr(inv.total)}</b></div>${av ? `<div class="kv"><span>${JT('advAdj', 'Advance adjusted')}</span><span>-${inr(av.amount)}</span></div>` : ''}<div class="kv"><span>${JT('due', 'Amount due')}</span><b id="jbDue">${inr(Math.max(0, jobDue(j)))}</b></div></div>` : j.invId ? `<div class="warnbox">${JT('invGone', 'The invoice made from this job card was deleted.')}</div>` : ''}
+  ${nx.length ? `<div class="sect">${JT('setSt', 'Update status')}</div><div class="btns" id="jbStBtns">${nx.map(s => `<button class="btn ${s === 'cancel' ? 'dan' : s === 'ready' || s === 'deliv' ? 'ok' : 'sec'} jbSB" data-st="${s}">${jobStTxt(s)}</button>`).join('')}</div>` : ''}
+  <div class="btns" style="margin-top:10px"><button class="btn ghost" id="jbPrA4">🖨 ${JT('slipA4', 'Job slip (A4)')}</button><button class="btn ghost" id="jbPrTh">🧾 ${JT('slipTh', 'Job slip (thermal)')}</button>${stOk ? `<button class="btn ghost" id="jbWa">💬 ${JT('waBtn', 'WhatsApp status')}</button>` : ''}</div>
+  ${ed && !inv ? `<div class="btns">${j.st !== 'cancel' ? `<button class="btn" id="jbInvB">🧾 ${JT('toInv', 'Convert to invoice')}</button>` : ''}<button class="btn ghost" id="jbEdit" onclick="go('jobedit/${esc(j.id)}')">✎ ${JT('edit', 'Edit')}</button><button class="btn dan" id="jbDel">${JT('delete', 'Delete')}</button></div>` : ''}
+  <div class="sect">${JT('history', 'History')}</div><div class="list" id="jbHist">${(j.hist || []).map(h => `<div class="row"><div class="m"><div class="t">${jobStTxt(h.st)}</div><div class="s">${fd(h.at)} · <span data-noi18n>${esc(h.by || '')}</span></div></div></div>`).join('')}</div>`;
+  $$('.jbSB').forEach(bt => bt.onclick = async () => { const st = bt.dataset.st; if (st === 'cancel' && !(await ask(JT('cancelQ', 'Cancel this job card? Parts go back to stock. Refund any advance with a Payment Out entry.'), { ok: JT('st.cancel', 'Cancelled'), danger: true }))) return; const r = await jobSetSt(j.id, st); if (typeof r === 'string') return toast(r); toast(`${j.no}: ${jobStTxt(st)} ✓`); render(); });
+  $('#jbPrA4').onclick = () => jobPrint(j.id, 'a4'); $('#jbPrTh').onclick = () => jobPrint(j.id, printSize() === '58' ? '58' : '80');
+  const wb = $('#jbWa'); if (wb) wb.onclick = () => jobWa(j.id);
+  const ib2 = $('#jbInvB'); if (ib2) ib2.onclick = () => jobToInvoice(j.id);
+  const db = $('#jbDel'); if (db) db.onclick = () => jobDel(j.id);
+}
+function vJobForm(id) {
+  const old = id ? jobById(id) : null;
+  if (old ? !canJobEdit() : !canJobNew()) { denyToast(); return replaceTo('jobs'); }
+  if (old && old.invId && jobInv(old)) { toast(JT('e.invoiced', 'This job card is already invoiced — it cannot be changed')); return replaceTo('jobs/' + old.id); }
+  if (!JF || JF.id !== (id || 'new')) { const av = old ? jobAdvV(old) : null; JF = { id: id || 'new', d: old ? { ...clone(old), adv: av ? av.amount : '', advMode: av ? av.mode : 'Cash' } : { date: today(), partyId: '', cust: '', phone: '', device: '', itemId: '', serial: '', problem: '', acc: '', est: '', adv: '', advMode: 'Cash', tech: '', notes: '', parts: [], svc: [] } }; }
+  const d = JF.d, full = canJobEdit();
+  hdr(old ? `${JT('editTitle', 'Edit job card')} ${old.no}` : JT('new', 'New job card'), { back: true });
+  const custs = S.parties.filter(p => p.kind !== 'supp').sort((a, b) => a.name.localeCompare(b.name)), techs = [...new Set(jobList().map(j => j.tech).filter(Boolean))];
+  const stockItems = S.items.filter(i => i.type !== 'service').sort((a, b) => a.name.localeCompare(b.name));
+  $('#main').innerHTML = `<div class="card">
+  <div class="f2"><div class="f"><label>${JT('date', 'Date')}</label><input type="date" id="jb_date" value="${esc(d.date)}"></div><div class="f"><label>${JT('tech', 'Technician')}</label><input id="jb_tech" list="jb_techL" value="${esc(d.tech || '')}" autocomplete="off"><datalist id="jb_techL">${techs.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div></div>
+  <div class="f"><label>${JT('cust', 'Customer')} *</label><select id="jb_party"><option value="">${JT('newCust', '— New customer —')}</option>${custs.map(p => `<option value="${esc(p.id)}" ${p.id === d.partyId ? 'selected' : ''}>${esc(p.name)}${p.phone ? ' · ' + esc(p.phone) : ''}</option>`).join('')}</select></div>
+  <div class="f2"><div class="f" id="jb_custF" style="display:${d.partyId ? 'none' : 'block'}"><label>${JT('custName', 'Customer name')} *</label><input id="jb_cust" value="${esc(d.cust || '')}" autocomplete="off"></div><div class="f"><label>${JT('phone', 'Phone')}${d.partyId ? '' : ' *'}</label><input id="jb_phone" inputmode="tel" maxlength="13" value="${esc(d.phone || '')}"></div></div>
+  <div class="f2"><div class="f"><label>${JT('device', 'Device / item')} *</label><input id="jb_device" list="jb_devL" value="${esc(d.device || '')}" placeholder="${esc(JT('devPh', 'e.g. Redmi Note 13, LG washing machine'))}" autocomplete="off"><datalist id="jb_devL">${S.items.filter(i => i.type !== 'service').map(i => `<option value="${esc(i.name)}">`).join('')}</datalist></div><div class="f"><label>${JT('serialImei', 'Serial no. / IMEI')}</label><input id="jb_serial" value="${esc(d.serial || '')}" autocapitalize="characters" autocomplete="off"></div></div>
+  <div id="jb_warr" class="mu" style="font-size:12.5px;margin:-4px 0 8px;min-height:15px"></div>
+  <div class="f"><label>${JT('problem', 'Problem')} *</label><textarea id="jb_problem" rows="2">${esc(d.problem || '')}</textarea></div>
+  <div class="f"><label>${JT('acc', 'Accessories received')}</label><input id="jb_acc" value="${esc(d.acc || '')}" placeholder="${esc(JT('accPh', 'e.g. charger, back cover, SIM tray'))}"></div>
+  <div class="f2"><div class="f"><label>${JT('est', 'Estimate')} (₹)</label><input id="jb_est" inputmode="decimal" value="${num(d.est) || ''}"></div><div class="f"><label>${JT('adv', 'Advance')} (₹)</label><input id="jb_adv" inputmode="decimal" value="${num(d.adv) || ''}" ${old && !full ? 'disabled' : ''}></div></div>
+  <div class="seg" id="jb_advMode" style="margin-bottom:8px"><button type="button" data-v="Cash" class="${d.advMode !== 'Bank' ? 'on' : ''}" onclick="segPick(this)">${JT('cash', 'Cash')}</button><button type="button" data-v="Bank" class="${d.advMode === 'Bank' ? 'on' : ''}" onclick="segPick(this)">${JT('bank', 'Bank / UPI')}</button></div>
+  <div class="f"><label>${JT('notes', 'Notes')}</label><input id="jb_notes" value="${esc(d.notes || '')}"></div></div>
+  ${full ? `<div class="sect">${JT('parts', 'Parts used')}</div><div id="jb_parts">${(d.parts || []).map((x, i) => { const it = item(x.itemId); return `<div class="card jbP" data-i="${i}" style="padding:10px"><div style="display:flex;justify-content:space-between;align-items:center"><b data-noi18n>${esc(x.name)}</b><button class="x" data-prm="${i}" aria-label="Remove">×</button></div><div class="f2"><div class="f"><label>${JT('qty', 'Qty')}</label><input data-pk="qty" inputmode="decimal" value="${x.qty}" ${isSer(it) ? 'readonly' : ''}></div><div class="f"><label>${JT('rate', 'Rate')} ₹</label><input data-pk="rate" inputmode="decimal" value="${x.rate}"></div></div>${isSer(it) ? `<div class="srChips" data-noi18n>${(x.serials || []).map(s => `<span class="tag x">${esc(s)}</span>`).join(' ')}</div><button type="button" class="btn ghost sm jbPS" data-ps="${i}">🔢 ${JT('pick', 'Pick from stock')}</button>` : ''}</div>`; }).join('')}</div>
+  <button class="btn sec full" id="jb_addPart" style="margin-bottom:12px">+ ${JT('addPart', 'Add part')}</button>
+  <div class="sect">${JT('svcCh', 'Service charges')}</div><div id="jb_svc">${(d.svc || []).map((x, i) => `<div class="card jbS" data-i="${i}" style="padding:10px"><div style="display:flex;gap:8px;align-items:flex-end"><div class="f" style="flex:2;margin:0"><label>${JT('svcDesc', 'Description')}</label><input data-sk="desc" value="${esc(x.desc || '')}"></div><div class="f" style="flex:1;margin:0"><label>₹</label><input data-sk="amt" inputmode="decimal" value="${num(x.amt) || ''}"></div>${isGstCo() ? `<div class="f" style="flex:1;margin:0"><label>GST %</label><select data-sk="gst">${GSTR.map(g => `<option value="${g}" ${num(x.gst) === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>` : ''}<button class="x" data-srm="${i}" aria-label="Remove">×</button></div></div>`).join('')}</div>
+  <button class="btn sec full" id="jb_addSvc" style="margin-bottom:12px">+ ${JT('addSvc', 'Add service charge')}</button>` : ''}`;
+  savebar(`<button class="btn full" id="jb_save">${old ? JT('saveT', 'Save job card') : JT('create', 'Create job card')}</button>`);
+  const rd = () => { d.date = $('#jb_date').value; d.tech = $('#jb_tech').value; d.partyId = $('#jb_party').value; d.cust = $('#jb_cust').value; d.phone = $('#jb_phone').value; d.device = $('#jb_device').value; d.serial = $('#jb_serial').value; d.problem = $('#jb_problem').value; d.acc = $('#jb_acc').value; d.est = $('#jb_est').value; d.adv = $('#jb_adv').value; d.advMode = segVal('jb_advMode') || 'Cash'; d.notes = $('#jb_notes').value;
+    const it = S.items.find(i => i.name.toLowerCase() === String(d.device || '').trim().toLowerCase()); d.itemId = it ? it.id : ''; };
+  const warr = () => { const s = $('#jb_serial').value; const w = s.trim() ? serWarr(s, $('#jb_date').value || today()) : null; const el = $('#jb_warr'); el.textContent = w ? '🛡 ' + serWarrTxt(w) : ''; el.className = w && w.inW ? 'gr' : 'mu'; if (w && w.ours && !$('#jb_device').value.trim() && w.r.it) $('#jb_device').value = w.r.it.name; };
+  $('#jb_serial').oninput = warr; warr();
+  $('#jb_party').onchange = () => { const p = party($('#jb_party').value); $('#jb_custF').style.display = p ? 'none' : 'block'; if (p && p.phone) $('#jb_phone').value = p.phone; };
+  $$('#main input, #main select, #main textarea').forEach(e => { if (!e.closest('.jbP') && !e.closest('.jbS')) e.addEventListener('change', rd); });
+  $$('.jbP').forEach(el => { const i = +el.dataset.i, x = d.parts[i]; $$('input[data-pk]', el).forEach(inp => inp.oninput = () => { x[inp.dataset.pk] = num(inp.value); }); $('[data-prm]', el).onclick = () => { rd(); d.parts.splice(i, 1); vJobForm(id); }; const ps = $('.jbPS', el); if (ps) ps.onclick = () => { rd(); serPickSheet(x.itemId, x.serials || [], serTaken(d.parts, x.itemId, i), new Set(['ji_' + (old ? old.id : '')]), out => { x.serials = out; x.qty = out.length; vJobForm(id); }); }; });
+  $$('.jbS').forEach(el => { const i = +el.dataset.i, x = d.svc[i]; $$('[data-sk]', el).forEach(inp => inp[inp.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { x[inp.dataset.sk] = inp.dataset.sk === 'desc' ? inp.value : num(inp.value); }); $('[data-srm]', el).onclick = () => { rd(); d.svc.splice(i, 1); vJobForm(id); }; });
+  const ap = $('#jb_addPart'); if (ap) ap.onclick = () => { rd(); picker({ title: JT('addPart', 'Add part'), list: stockItems.map(i => ({ id: i.id, label: i.name, sub: `${inr(i.saleRate)} · ${qf(compute().stock.get(i.id) || 0)} ${i.unit}` })), empty: JT('noItems', 'No items'), onPick: x => { const it = item(x.id); const np = { itemId: it.id, name: it.name, unit: it.unit, qty: isSer(it) ? 0 : 1, rate: num(it.saleRate), ...(isSer(it) ? { serials: [] } : {}) }; d.parts.push(np); if (isSer(it)) serPickSheet(it.id, [], serTaken(d.parts, it.id, d.parts.length - 1), new Set(['ji_' + (old ? old.id : '')]), out => { np.serials = out; np.qty = out.length; vJobForm(id); }); else vJobForm(id); } }); };
+  const as = $('#jb_addSvc'); if (as) as.onclick = () => { rd(); d.svc.push({ desc: JT('svcDef', 'Service charges'), amt: '', gst: 18 }); vJobForm(id); };
+  $('#jb_save').onclick = async () => { rd(); const r = await jobSave({ ...d, id: old ? old.id : undefined, parts: (d.parts || []).filter(x => num(x.qty) > 0 || (x.serials || []).length) }); if (r === 'cancel') return; if (typeof r === 'string') return toast(r); JF = null; toast(`${JT('jobCard', 'Job card')} ${r.no} ✓`); replaceTo('jobs/' + r.id); vJob(r.id); };
+}
+
 const LATE_ASOF = '2026-11-13';
 const LATE_RULES = {
   gstFee: { perDay: 50, nilPerDay: 20, nilCap: 500, cap1: 2000, cap2: 5000, cap3: 10000, slab1: 15000000, slab2: 50000000,
@@ -7930,6 +8373,8 @@ function routeAllowed(a, b) {
     case 'payroll': case 'emp': case 'payslip': return canPay();
     case 'pos': return canV('sale');
     case 'recurring': return b !== 'new' || canRecEdit();
+    case 'jobs': return b !== 'new' || canJobNew();
+    case 'jobedit': return canJobEdit();
     case 'queries': return can('query');
     default: return true;
   }
@@ -7937,6 +8382,8 @@ function routeAllowed(a, b) {
 function canSave(store, rec) {
   if (!clOn()) return true;
   if (!can('write')) return false;
+  if (store === 'vouchers' && rec.type === 'payin' && rec.jobId && canJobNew()) return true; // job card advance
+  if (store === 'parties' && JOB_PARTY && rec.id === JOB_PARTY && canJobNew()) return true; // new customer from a job card
   if (store === 'vouchers') return canV(rec.type) || (rec.type === 'contra' && rec.auto === 'pos' && !!rec.ctrOf && canV('sale'));
   return can('masters');
 }
